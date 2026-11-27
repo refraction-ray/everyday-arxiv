@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{JOURNAL_NAME}} 周报 {{WEEK}}</title>
+  <style>
+    :root {
+      --bg-color: #f8f9fa;
+      --card-bg: #ffffff;
+      --text-main: #212529;
+      --text-muted: #6c757d;
+      --primary: #2b6cb0;
+      --accent-high: #e53e3e;
+      --accent-med: #dd6b20;
+      --accent-low: #319795;
+      --border-color: #e2e8f0;
+      --code-bg: #f1f5f9;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      color: var(--text-main);
+      background: var(--bg-color);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.6;
+    }
+
+    a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+
+    header {
+      margin-bottom: 30px;
+      padding-bottom: 12px;
+      border-bottom: 2px solid var(--primary);
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      color: var(--primary);
+    }
+
+    h2 {
+      margin: 28px 0 14px;
+    }
+
+    .meta-info {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+    }
+
+    .idea-box,
+    .citation-box {
+      margin-bottom: 30px;
+      padding: 20px;
+      background: #ebf8ff;
+      border-left: 4px solid var(--primary);
+      border-radius: 4px;
+    }
+
+    .citation-box {
+      background: #fffaf0;
+      border-left-color: var(--accent-med);
+    }
+
+    .summary-table {
+      width: 100%;
+      margin-bottom: 30px;
+      overflow: hidden;
+      background: var(--card-bg);
+      border-collapse: collapse;
+      border-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .summary-table th,
+    .summary-table td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+      vertical-align: top;
+    }
+
+    .summary-table th {
+      background: #edf2f7;
+    }
+
+    .summary-table tr:hover td {
+      background: #f7fafc;
+    }
+
+    .paper-card {
+      margin-bottom: 20px;
+      padding: 20px;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+      scroll-margin-top: 18px;
+    }
+
+    .paper-header {
+      display: flex;
+      gap: 12px;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed var(--border-color);
+    }
+
+    .paper-title {
+      margin: 0 0 5px;
+      color: #1a202c;
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+
+    .paper-authors {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-style: italic;
+    }
+
+    .badge {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 4px 8px;
+      color: #ffffff;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .priority-high {
+      background: var(--accent-high);
+    }
+
+    .priority-med {
+      background: var(--accent-med);
+    }
+
+    .priority-low {
+      background: var(--accent-low);
+    }
+
+    .section-title {
+      margin: 10px 0 5px;
+      color: var(--primary);
+      font-weight: 700;
+    }
+
+    .action-box {
+      margin-top: 15px;
+      padding: 10px 15px;
+      background: #f7fafc;
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    .email-draft {
+      padding: 14px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      background: var(--code-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 700px) {
+      body {
+        padding: 12px;
+      }
+
+      .paper-header {
+        display: block;
+      }
+
+      .badge {
+        margin: 10px 0 0;
+      }
+
+      .summary-table th,
+      .summary-table td {
+        padding: 9px;
+      }
+    }
+
+    .formula {
+      margin: 8px 0;
+      padding: 8px 12px;
+      background: var(--code-bg);
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92rem;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+
+    .status-box {
+      margin-bottom: 30px;
+      padding: 16px 20px;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+    }
+
+    .status-box ul {
+      margin: 6px 0 0;
+      padding-left: 20px;
+    }
+
+    .journal-ref {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+
+    .badge.no-preprint {
+      background: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>{{JOURNAL_NAME}} 周报</h1>
+      <div class="meta-info">Week: {{WEEK}} ({{WEEK_START}} – {{WEEK_END}}) | Sections screened: {{SECTION_COUNT}} | Articles screened: {{ARTICLE_COUNT}} of {{PUBLISHED_COUNT}} published</div>
+    </header>
+
+    <h2>Top List</h2>
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>Rank</th>
+          <th>Paper</th>
+          <th>Published</th>
+          <th>arXiv</th>
+          <th>Priority</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- Repeat one row per main-list paper. The paper link must point to the matching card id below. -->
+        <tr>
+          <td>{{RANK}}</td>
+          <td><a href="#paper-{{SLUG}}">{{PAPER_TITLE}}</a></td>
+          <td><a href="https://doi.org/{{DOI}}" target="_blank" rel="noopener">{{JOURNAL_REF_SHORT}}</a></td>
+          <td><a href="https://arxiv.org/abs/{{ARXIV_ID_BARE}}" target="_blank" rel="noopener">{{ARXIV_ID_BARE}}</a></td>
+          <td><span class="badge {{PRIORITY_CLASS}}">{{PRIORITY_LABEL}}</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Details</h2>
+    <!-- Repeat one card per main-list paper. SLUG is the bare arXiv ID slug (paper-2606-13606) or, without a preprint, doi- plus the DOI suffix (paper-doi-9b1c-bl53). -->
+    <article class="paper-card" id="paper-{{SLUG}}">
+      <div class="paper-header">
+        <div>
+          <h3 class="paper-title">{{RANK}}. <a href="https://doi.org/{{DOI}}" target="_blank" rel="noopener">{{PAPER_TITLE}}</a></h3>
+          <div class="paper-authors">{{AUTHORS}}</div>
+          <div class="journal-ref">{{JOURNAL_REF}} · {{SECTION}} · {{PUBLISHED_DATE}}</div>
+        </div>
+        <span class="badge {{PRIORITY_CLASS}}">{{PRIORITY_LABEL}}</span>
+      </div>
+
+      <div class="section-title">Why It Matters</div>
+      <p>{{WHY_IT_MATTERS}}</p>
+
+      <div class="section-title">User Connection</div>
+      <p>{{USER_CONNECTION}}</p>
+
+      <div class="section-title">Links</div>
+      <p>
+        <a href="https://doi.org/{{DOI}}" target="_blank" rel="noopener">Journal</a>
+        |
+        <a href="https://arxiv.org/abs/{{ARXIV_ID_BARE}}" target="_blank" rel="noopener">arXiv abstract</a>
+        |
+        <a href="https://arxiv.org/pdf/{{ARXIV_ID_BARE}}" target="_blank" rel="noopener">arXiv PDF</a>
+      </p>
+    </article>
+
+    <!-- Optional. Omit when empty. Relevant articles without a preprint, judged from title and abstract only. -->
+    <h2>仅读了摘要（建议自己看原文）</h2>
+    <p class="meta-info">这些文章没有 arXiv 预印本，期刊全文无法获取，以下判断只基于标题和摘要。</p>
+    <article class="paper-card" id="paper-doi-{{DOI_SUFFIX}}">
+      <div class="paper-header">
+        <div>
+          <h3 class="paper-title"><a href="https://doi.org/{{DOI}}" target="_blank" rel="noopener">{{PAPER_TITLE}}</a></h3>
+          <div class="paper-authors">{{AUTHORS}}</div>
+          <div class="journal-ref">{{JOURNAL_REF}} · {{SECTION}} · {{PUBLISHED_DATE}}</div>
+        </div>
+        <span class="badge no-preprint">仅摘要</span>
+      </div>
+      <div class="section-title">摘要说了什么</div>
+      <p>{{ABSTRACT_SUMMARY}}</p>
+      <div class="section-title">为什么值得你看</div>
+      <p>{{USER_CONNECTION}}</p>
+    </article>
+
+    <!-- Optional. Omit when empty. Papers the daily already recommended, now published: one line each. -->
+    <section class="status-box">
+      <h2>已读过、本周发表</h2>
+      <ul>
+        <li><a href="https://doi.org/{{DOI}}" target="_blank" rel="noopener">{{PAPER_TITLE}}</a> — {{JOURNAL_REF_SHORT}}; arXiv <a href="https://arxiv.org/abs/{{ARXIV_ID_BARE}}" target="_blank" rel="noopener">{{ARXIV_ID_BARE}}</a>, 日报推荐于 {{DAILY_DATE}}</li>
+      </ul>
+    </section>
+
+    <!-- Optional. Omit when empty. Relevant papers the daily saw but did not recommend. -->
+    <section class="status-box">
+      <h2>Daily 漏掉的</h2>
+      <ul>
+        <li><a href="#paper-{{SLUG}}">{{PAPER_TITLE}}</a> — 出现在 {{DAILY_DATE}} 的批次中：{{WHAT_WAS_MISSED}}</li>
+      </ul>
+    </section>
+
+    <!-- Optional. Omit when empty. Published papers that cite the user's work. -->
+    <section class="status-box">
+      <h2>引用了你的工作</h2>
+      <ul>
+        <li><a href="https://doi.org/{{DOI}}" target="_blank" rel="noopener">{{PAPER_TITLE}}</a> — 引用 {{USER_PAPER}}</li>
+      </ul>
+    </section>
+
+  </div>
+</body>
+</html>

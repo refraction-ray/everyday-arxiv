@@ -20,6 +20,15 @@ from .arxiv_client import (
     strip_version,
 )
 from .config import load_config
+from .journals import (
+    WeekNotOver,
+    fetch_journal_week,
+    last_complete_week,
+    fetch_openalex_abstract,
+    match_arxiv,
+    parse_week,
+)
+from .library import build_library, daily_history, write_library
 from .scholar_client import bootstrap_scholar_profile
 from .submitted_slice import fetch_submitted_slice
 
@@ -37,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
         return run_download(args)
     if args.command == "profile":
         return run_profile(args)
+    if args.command == "fetch-journal":
+        return run_fetch_journal(args)
+    if args.command == "library":
+        return run_library(args)
 
     parser.error("No command provided.")
     return 2
@@ -162,6 +175,34 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true", help="Print download plans without downloading."
     )
 
+    journal = subparsers.add_parser(
+        "fetch-journal",
+        help="Fetch one journal week's table of contents and match each article to arXiv",
+    )
+    journal.add_argument("--journal", default="prl", help="Journal key in config. Default prl.")
+    journal.add_argument(
+        "--week",
+        default=None,
+        help="ISO week, YYYY-Www (Monday to Sunday). Defaults to the last complete week.",
+    )
+    journal.add_argument(
+        "--all-sections",
+        action="store_true",
+        help="Keep every section instead of the journal's configured sections.",
+    )
+    journal.add_argument("--no-match", action="store_true", help="Skip the arXiv preprint search.")
+    journal.add_argument(
+        "--refresh", action="store_true", help="Re-fetch a week that already has a cache."
+    )
+    journal.add_argument("--config", default="config/default.toml", help="Path to TOML config.")
+
+    library = subparsers.add_parser(
+        "library",
+        help="Rebuild the paper library (data/index/papers.jsonl) or show one paper's record",
+    )
+    library.add_argument("arxiv_ids", nargs="*", help="Show these papers' records.")
+    library.add_argument("--config", default="config/default.toml", help="Path to TOML config.")
+
     return parser
 
 
@@ -260,6 +301,130 @@ def run_fetch(args: argparse.Namespace) -> int:
     )
     print(f"Wrote {len(papers)} papers to {output_path}")
     return 0
+
+
+def run_fetch_journal(args: argparse.Namespace) -> int:
+    config = load_config(args.config)
+    paths: dict[str, Any] = config["paths"]
+    journals: dict[str, Any] = config.get("journals", {})
+    if args.journal not in journals:
+        raise SystemExit(f"Unknown journal {args.journal!r}; configured: {', '.join(journals)}.")
+    journal = journals[args.journal]
+    week = args.week or last_complete_week(date.today())
+    try:
+        start, end = parse_week(week)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    week = f"{start.isocalendar()[0]}-W{start.isocalendar()[1]:02d}"
+    output_path = Path(paths["raw_journals_dir"]) / args.journal / f"{week}.json"
+    if output_path.exists() and not args.refresh:
+        payload = json.loads(output_path.read_text(encoding="utf-8"))
+        print(
+            f"{output_path} already holds {payload['count']} articles of {args.journal} {week}; "
+            "pass --refresh to fetch it again."
+        )
+        return 0
+
+    timeout_seconds = int(config["arxiv"]["request_timeout_seconds"])
+    try:
+        source, query, articles = fetch_journal_week(
+            journal=journal,
+            start=start,
+            end=end,
+            today=date.today(),
+            timeout_seconds=timeout_seconds,
+        )
+    except WeekNotOver as exc:
+        raise SystemExit(str(exc)) from exc
+
+    section_counts: dict[str, int] = {}
+    for article in articles:
+        key = article.section or "Unknown"
+        section_counts[key] = section_counts.get(key, 0) + 1
+    sections = None if args.all_sections else list(journal.get("sections") or []) or None
+    kept = [a for a in articles if sections is None or a.section in sections]
+
+    if not args.no_match:
+        for index, article in enumerate(kept, start=1):
+            match_arxiv(article, timeout_seconds=timeout_seconds)
+            found = article.arxiv["arxiv_id"] if article.arxiv else "no preprint"
+            if article.arxiv is None:
+                try:
+                    article.abstract = fetch_openalex_abstract(
+                        article.doi, timeout_seconds=timeout_seconds
+                    )
+                except Exception as exc:  # pylint: disable=broad-exception-caught
+                    print(f"OpenAlex abstract lookup failed for {article.doi}: {exc}")
+                found += ", abstract" if article.abstract else ", teaser only"
+            print(f"[{index}/{len(kept)}] {found}: {article.title[:80]}")
+
+    payload = {
+        "schema_version": 1,
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "journal": args.journal,
+        "journal_name": journal.get("name"),
+        "week": week,
+        "week_start": start.isoformat(),
+        "week_end": end.isoformat(),
+        "source": source,
+        "query": query,
+        "sections": sections,
+        "section_counts": section_counts,
+        "published_count": len(articles),
+        "count": len(kept),
+        "articles": [article.to_dict() for article in kept],
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(output_path, payload)
+
+    # The daily history needs this week's matches in the library, so rebuild after writing.
+    library = _rebuild_library(paths)
+    for article in payload["articles"]:
+        if article["arxiv"]:
+            article["daily"] = daily_history(
+                library.get(strip_version(article["arxiv"]["arxiv_id"]))
+            )
+    _write_json(output_path, payload)
+
+    matched = sum(1 for article in payload["articles"] if article["arxiv"])
+    statuses: dict[str, int] = {}
+    for article in payload["articles"]:
+        status = (article["daily"] or {}).get("status", "no_preprint")
+        statuses[status] = statuses.get(status, 0) + 1
+    print(
+        f"Wrote {len(kept)} of {len(articles)} {args.journal} articles of {week} "
+        f"({start}..{end}, source {source}) to {output_path}; "
+        f"{matched} matched to arXiv; daily history: "
+        + ", ".join(f"{key} {value}" for key, value in sorted(statuses.items()))
+    )
+    return 0
+
+
+def run_library(args: argparse.Namespace) -> int:
+    paths: dict[str, Any] = load_config(args.config)["paths"]
+    library = _rebuild_library(paths)
+    if args.arxiv_ids:
+        for arxiv_id in args.arxiv_ids:
+            record = library.get(strip_version(arxiv_id))
+            print(json.dumps(record or {"arxiv_id": arxiv_id, "known": False}, ensure_ascii=False))
+        return 0
+    print(f"Wrote {len(library)} papers to {paths['library_path']}")
+    return 0
+
+
+def _rebuild_library(paths: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    library = build_library(
+        raw_arxiv_dir=Path(paths["raw_arxiv_dir"]),
+        reports_dir=Path(paths["reports_dir"]),
+        notes_dir=Path(paths["notes_dir"]),
+        journals_dir=Path(paths["raw_journals_dir"]),
+    )
+    write_library(library, Path(paths["library_path"]))
+    return library
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def run_profile(args: argparse.Namespace) -> int:

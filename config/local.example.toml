@@ -7,3 +7,7 @@
 
 [paths]
 # raw_arxiv_dir = "data/raw/arxiv"
+
+[journals.prl]
+# sections = ["Quantum Information, Science, and Technology"]
+# crossref_mailto = "you@example.edu"   # polite-pool contact for the Crossref fallback

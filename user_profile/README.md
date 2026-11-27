@@ -9,9 +9,11 @@ This directory stores durable user context for arXiv recommendation and citation
 - `papers.local.jsonl`: private previous papers, one JSON object per line. Gitignored.
 - `ideas.local.jsonl`: private sparse research-idea log, one JSON object per proposed idea. Gitignored.
 - `feedback.local.jsonl`: private sparse feedback log for papers and ideas. Gitignored.
+- `citations.local.jsonl`: private log of published journal papers that cite the user's work, written by the journal-weekly workflow. Gitignored.
 - `papers.example.jsonl`: example schema for `papers.local.jsonl`.
 - `ideas.example.jsonl`: example schema for `ideas.local.jsonl`.
 - `feedback.example.jsonl`: example schema for `feedback.local.jsonl`.
+- `citations.example.jsonl`: example schema for `citations.local.jsonl`.
 
 Legacy or convenience files named `papers.jsonl` are also treated as private and gitignored.
 

@@ -110,6 +110,8 @@ Required path structure:
 - Report metadata: `data/reports/YYYY-MM-DD/run_metadata.json`.
 - Persistent idea log: `user_profile/ideas.local.jsonl`.
 
+These daily paths are what the paper library (`data/index/papers.jsonl`, see `agents.md`) indexes, and the weekly journal workflow reads a paper's daily history from it; keep the report filenames and the `paper-<slug>` card anchors stable so a recommendation stays recognizable.
+
 ### Downloading And Extracting Sources
 
 To programmatically download specific paper sources (source preferred, fallback to PDF) and extract/unpack them into the raw folder:

@@ -17,6 +17,24 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "paths": {
         "raw_arxiv_dir": "data/raw/arxiv",
+        "raw_journals_dir": "data/raw/journals",
+        "reports_dir": "data/reports",
+        "notes_dir": "data/notes",
+        "library_path": "data/index/papers.jsonl",
+    },
+    "journals": {
+        "prl": {
+            "name": "Physical Review Letters",
+            "abbrev": "Phys. Rev. Lett.",
+            "issn": "0031-9007",
+            "rss_url": "https://feeds.aps.org/rss/recent/prl.xml",
+            "sections": [
+                "Quantum Information, Science, and Technology",
+                "Condensed Matter and Materials",
+                "Statistical Physics; Classical, Nonlinear, and Complex Systems",
+                "Atomic, Molecular, and Optical Physics",
+            ],
+        },
     },
 }
 

@@ -54,6 +54,16 @@ Mode `recommend+citation_check`:
 - Flag likely missing citations.
 - Draft factual, polite citation-request emails.
 
+## Skill 3: Journal Weekly
+
+Purpose: cover a journal's weekly issue (Physical Review Letters by default) without repeating the daily workflow.
+
+Project-local Skill: `.agents/skills/journal-weekly/SKILL.md`.
+
+- `arxiv-daily fetch-journal` reads the journal's table of contents for one ISO week (APS RSS, Crossref for older weeks), keeps the configured sections, and matches each article to its arXiv preprint through the arXiv search page; full text comes from arXiv because the publisher site is not reachable.
+- The paper library joins each matched preprint with the daily history, so the agent close-reads only relevant articles the daily never recommended, lists already-read papers in one line, and lists relevant papers the daily screened out as a calibration signal.
+- No citation alerts: a published paper cannot change its references. Papers that do cite the user are recorded in `user_profile/citations.local.jsonl`.
+
 ## Idea Generation Standard
 
 Ideas should be sparse and high-value. The agent should not produce one idea per recommended paper.
