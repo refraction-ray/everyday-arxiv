@@ -1,12 +1,9 @@
 """Weekly journal tables of contents, matched to their arXiv preprints.
 
 A journal week is every article the journal published online in one ISO week
-(Monday to Sunday). The APS RSS feed (``feeds.aps.org/rss/recent/<journal>.xml``)
-carries the newest ~100 articles with their subject section; it is the primary
-source. When the feed no longer reaches back to the start of the requested week,
-Crossref is the fallback: it lists every article with its publication date, and
-an article that has been published carries an ``article-number`` whose section
-code gives the section. Errata and publisher's notes are dropped.
+(Monday to Sunday). APS RSS supplies sections for recent weeks. For older PRL
+weeks, Crossref supplies article numbers that encode sections. Nature Portfolio
+uses Crossref for the complete week and joins recent RSS teasers by DOI.
 
 journals.aps.org itself (abstract pages, PDFs) sits behind a bot challenge, so
 full text comes from the arXiv preprint. arXiv's API is rate limited hard, so
@@ -15,9 +12,9 @@ first, then an author search, because titles often change between preprint and
 publication. A search hit that already carries the article's DOI is a certain
 match; otherwise title similarity and author-surname overlap decide.
 
-The feed's text is a ~300-character teaser. For an article without a preprint
-the full abstract comes from OpenAlex, which indexes APS abstracts within days;
-it is the only abstract the agent gets for such an article.
+The feed supplies teasers. For an article without a preprint, OpenAlex supplies
+the full abstract when indexed. Nature Portfolio also exposes a public abstract
+on the publisher page.
 """
 
 from __future__ import annotations
@@ -30,6 +27,7 @@ from datetime import date, datetime
 from difflib import SequenceMatcher
 from html import unescape
 from typing import Any
+from urllib.error import URLError
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
@@ -45,6 +43,15 @@ ARXIV_SEARCH_URL = "https://arxiv.org/search/"
 CROSSREF_WORKS_URL = "https://api.crossref.org/journals/{issn}/works"
 OPENALEX_WORK_URL = "https://api.openalex.org/works/doi:{doi}?select=abstract_inverted_index"
 EXCLUDED_TITLE_PREFIXES = ("erratum:", "publisher's note:", "retraction:")
+NATURE_NOTICE_PREFIXES = EXCLUDED_TITLE_PREFIXES + (
+    "author correction:",
+    "publisher correction:",
+    "publisher's correction:",
+    "editorial correction:",
+    "editorial expression of concern:",
+    "retraction note:",
+    "addendum:",
+)
 
 # PRL article numbers read SSXXNN: the two digits after the issue are the section.
 # Codes observed in the 2026 feed; used only when Crossref is the source.
@@ -154,6 +161,27 @@ def parse_rss(xml_bytes: bytes) -> list[JournalArticle]:
     return articles
 
 
+def parse_nature_rss_teasers(xml_bytes: bytes) -> dict[str, str]:
+    teasers = {}
+    for item in ElementTree.fromstring(xml_bytes).findall("rss:item", RSS_NS):
+        doi = _text(item, "prism:doi")
+        encoded = _text(item, "content:encoded")
+        if doi and encoded:
+            # The first paragraph contains the publication date and DOI.
+            teasers[doi.lower()] = html_to_text(
+                re.sub(r"^<p>.*?</p>", "", encoded, count=1, flags=re.S)
+            )
+    return teasers
+
+
+def _crossref_authors(item: dict[str, Any]) -> list[str]:
+    return [
+        clean_text(f"{author.get('given', '')} {author.get('family', '')}")
+        for author in item.get("author", [])
+        if author.get("family")
+    ]
+
+
 def parse_crossref(payload: dict[str, Any], *, journal_abbrev: str) -> list[JournalArticle]:
     articles = []
     for item in payload.get("message", {}).get("items", []):
@@ -173,11 +201,7 @@ def parse_crossref(payload: dict[str, Any], *, journal_abbrev: str) -> list[Jour
                 doi=item["DOI"],
                 url=f"https://doi.org/{item['DOI']}",
                 title=html_to_text(titles[0]),
-                authors=[
-                    clean_text(f"{author.get('given', '')} {author.get('family', '')}")
-                    for author in item.get("author", [])
-                    if author.get("family")
-                ],
+                authors=_crossref_authors(item),
                 section=prl_section_from_article_number(str(number)),
                 journal_ref=f"{journal_abbrev} {volume}, {number} ({year})" if volume else None,
                 published=date(*parts[0][:3]).isoformat(),
@@ -185,6 +209,39 @@ def parse_crossref(payload: dict[str, Any], *, journal_abbrev: str) -> list[Jour
             )
         )
     return articles
+
+
+def parse_nature_crossref(
+    items: list[dict[str, Any]], *, journal_abbrev: str, start: date, end: date
+) -> list[JournalArticle]:
+    articles = []
+    for item in items:
+        parts = item["published-online"]["date-parts"][0]
+        published = date(*parts)
+        title = html_to_text(item["title"][0])
+        if not start <= published <= end or title.lower().startswith(NATURE_NOTICE_PREFIXES):
+            continue
+        doi = item["DOI"].lower()
+        volume = item.get("volume")
+        number = item.get("page") or item.get("article-number")
+        reference = f"{journal_abbrev} {volume}" if volume else journal_abbrev
+        if volume and number:
+            reference += f", {number}"
+        abstract = html_to_text(item.get("abstract")) or None
+        articles.append(
+            JournalArticle(
+                doi=doi,
+                url=f"https://doi.org/{doi}",
+                title=title,
+                authors=_crossref_authors(item),
+                section=None,
+                journal_ref=f"{reference} ({published.year})",
+                published=published.isoformat(),
+                teaser=(abstract or "")[:320],
+                abstract=abstract,
+            )
+        )
+    return sorted(articles, key=lambda article: (article.published, article.doi))
 
 
 def prl_section_from_article_number(number: str) -> str | None:
@@ -211,6 +268,11 @@ def fetch_journal_week(
             f"Week {week_label(start)} ends on {end}; its table of contents is complete only "
             "from the following Monday."
         )
+    if journal.get("provider") == "nature":
+        return fetch_nature_week(
+            journal=journal, start=start, end=end, timeout_seconds=timeout_seconds
+        )
+
     rss_url = str(journal["rss_url"])
     feed = parse_rss(fetch_url(rss_url, timeout_seconds=timeout_seconds))
     if any(date.fromisoformat(article.published) < start for article in feed):
@@ -223,7 +285,46 @@ def fetch_journal_week(
     return "crossref", crossref_url, _drop_notices(articles)
 
 
-def build_crossref_url(*, journal: dict[str, Any], start: date, end: date) -> str:
+def fetch_nature_week(
+    *, journal: dict[str, Any], start: date, end: date, timeout_seconds: int
+) -> tuple[str, str, list[JournalArticle]]:
+    query = build_crossref_url(journal=journal, start=start, end=end, cursor="*")
+    page_url = query
+    items: dict[str, dict[str, Any]] = {}
+    while True:
+        message = fetch_json(page_url, timeout_seconds=timeout_seconds)["message"]
+        raw_page = message["items"]
+        page = {item["DOI"].lower(): item for item in raw_page}
+        total = message["total-results"]
+        if len(raw_page) != len(page) or items.keys() & page.keys():
+            raise ValueError("Crossref returned an incomplete Nature journal week.")
+        items.update(page)
+        if len(items) == total:
+            break
+        if not page or len(items) > total:
+            raise ValueError("Crossref returned an incomplete Nature journal week.")
+        page_url = build_crossref_url(
+            journal=journal, start=start, end=end, cursor=message["next-cursor"]
+        )
+
+    articles = parse_nature_crossref(
+        list(items.values()), journal_abbrev=journal["abbrev"], start=start, end=end
+    )
+    try:
+        teasers = parse_nature_rss_teasers(
+            fetch_url(journal["rss_url"], timeout_seconds=timeout_seconds)
+        )
+    except (URLError, ElementTree.ParseError) as exc:
+        print(f"Nature RSS teaser lookup failed for {journal['name']}: {exc}")
+    else:
+        for article in articles:
+            article.teaser = teasers.get(article.doi) or article.teaser
+    return "crossref", query, articles
+
+
+def build_crossref_url(
+    *, journal: dict[str, Any], start: date, end: date, cursor: str | None = None
+) -> str:
     params = {
         "filter": (
             f"from-online-pub-date:{start.isoformat()},until-online-pub-date:{end.isoformat()},"
@@ -232,6 +333,9 @@ def build_crossref_url(*, journal: dict[str, Any], start: date, end: date) -> st
         "rows": "1000",
         "select": "DOI,title,author,article-number,volume,published-online,published,abstract",
     }
+    if cursor is not None:
+        params["select"] = "DOI,title,author,article-number,page,volume,published-online,abstract"
+        params["cursor"] = cursor
     if journal.get("crossref_mailto"):
         params["mailto"] = str(journal["crossref_mailto"])
     return f"{CROSSREF_WORKS_URL.format(issn=journal['issn'])}?{urlencode(params)}"
@@ -245,6 +349,24 @@ def fetch_openalex_abstract(doi: str, *, timeout_seconds: int) -> str | None:
     """Return the article's abstract from OpenAlex, or ``None`` when it has none."""
     payload = fetch_json(OPENALEX_WORK_URL.format(doi=doi), timeout_seconds=timeout_seconds)
     return abstract_from_inverted_index(payload.get("abstract_inverted_index"))
+
+
+def fetch_nature_description(doi: str, *, timeout_seconds: int) -> tuple[str | None, str | None]:
+    """Read the publisher's abstract or, when absent, its teaser."""
+    slug = doi.removeprefix("10.1038/")
+    if not re.fullmatch(r"[a-z0-9-]+", slug) or slug == doi:
+        return None, None
+    html = fetch_html_page(
+        f"https://www.nature.com/articles/{slug}", timeout_seconds=timeout_seconds
+    )
+    section = _first(r'<section\b[^>]*\bdata-title="Abstract"[^>]*>(.*?)</section>', html)
+    if section:
+        paragraphs = re.findall(r"<p\b[^>]*>(.*?)</p>", section, flags=re.S)
+        abstract = html_to_text(" ".join(paragraphs))
+        if abstract:
+            return abstract, None
+    teaser = html_to_text(_first(r'<meta name="dc\.description" content="([^"]+)"', html))
+    return None, teaser or None
 
 
 def abstract_from_inverted_index(index: dict[str, list[int]] | None) -> str | None:
@@ -300,9 +422,11 @@ def parse_search_results(html: str) -> list[ArxivHit]:
     return hits
 
 
-def match_arxiv(article: JournalArticle, *, timeout_seconds: int) -> None:
+def match_arxiv(article: JournalArticle, *, timeout_seconds: int, search_doi: bool = False) -> None:
     """Fill ``article.arxiv`` with its preprint, or leave it ``None`` when there is none."""
     queries = [(title_query(article.title), "title")]
+    if search_doi:
+        queries.append((article.doi, "doi"))
     if article.authors:
         # First and last author: enough to pin the paper, few enough to survive
         # name-spelling differences between the journal and arXiv.

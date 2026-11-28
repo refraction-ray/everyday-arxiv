@@ -30,7 +30,7 @@ Specific operational workflows are implemented as project-local skills:
 
 - `.agents/skills/user-bootstrap/SKILL.md`: initialize `user_profile/` from Google Scholar or user-provided publication data and generate research interests.
 - `.agents/skills/arxiv-daily/SKILL.md`: fetch arXiv papers, recommend papers, do close reading, run citation checks, and write reports.
-- `.agents/skills/journal-weekly/SKILL.md`: scan one journal week (PRL by default), match articles to their arXiv preprints, and report what the daily workflow has not already shown; record published papers that cite the user, never citation alerts.
+- `.agents/skills/journal-weekly/SKILL.md`: scan one journal week (PRL by default), or the three Nature Portfolio journals (`nature`, `nphys`, `natmachintell`) together into one report, match articles to their arXiv preprints, and report what the daily workflow has not already shown; record published papers that cite the user, never citation alerts.
 - `.agents/skills/feedback-memory/SKILL.md`: record sparse user feedback on papers and ideas, update idea status, and promote stable feedback patterns into the private research profile.
 
 Keep `agents.md` focused on project-wide environment, privacy boundaries, and high-level architecture. Put detailed daily workflow rules in the corresponding Skill.
@@ -39,7 +39,7 @@ Keep `agents.md` focused on project-wide environment, privacy boundaries, and hi
 
 `data/index/papers.jsonl` holds one record per arXiv ID, joining the daily caches, downloaded sources, daily reports, `data/notes/` and journal weeks: when a paper was announced, whether a report recommended it, where its note and source are, and where it was published. It is derived data, rebuilt by `arxiv-daily library` (and by every `fetch-journal`); never edit it by hand. Query one paper with `arxiv-daily library ARXIV_ID`.
 
-Data layout: arXiv batches and sources under `data/raw/arxiv/<date>/`, journal weeks under `data/raw/journals/<journal>/<week>.json`, daily reports under `data/reports/<date>/`, journal reports under `data/reports/journals/<journal>/<week>/`.
+Data layout: arXiv batches and sources under `data/raw/arxiv/<date>/`, journal weeks under `data/raw/journals/<journal>/<week>.json`, daily reports under `data/reports/<date>/`, journal reports under `data/reports/journals/<journal>/<week>/` (the combined Nature Portfolio report uses `nature-portfolio` as its key).
 
 ## Open-Source Boundary
 

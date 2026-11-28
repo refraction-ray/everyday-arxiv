@@ -21,10 +21,12 @@ from .arxiv_client import (
 )
 from .config import load_config
 from .journals import (
+    JournalArticle,
     WeekNotOver,
     fetch_journal_week,
-    last_complete_week,
+    fetch_nature_description,
     fetch_openalex_abstract,
+    last_complete_week,
     match_arxiv,
     parse_week,
 )
@@ -310,6 +312,7 @@ def run_fetch_journal(args: argparse.Namespace) -> int:
     if args.journal not in journals:
         raise SystemExit(f"Unknown journal {args.journal!r}; configured: {', '.join(journals)}.")
     journal = journals[args.journal]
+    nature = journal.get("provider") == "nature"
     week = args.week or last_complete_week(date.today())
     try:
         start, end = parse_week(week)
@@ -339,23 +342,20 @@ def run_fetch_journal(args: argparse.Namespace) -> int:
 
     section_counts: dict[str, int] = {}
     for article in articles:
-        key = article.section or "Unknown"
+        key = article.section or ("Unsectioned" if nature else "Unknown")
         section_counts[key] = section_counts.get(key, 0) + 1
     sections = None if args.all_sections else list(journal.get("sections") or []) or None
     kept = [a for a in articles if sections is None or a.section in sections]
 
     if not args.no_match:
         for index, article in enumerate(kept, start=1):
-            match_arxiv(article, timeout_seconds=timeout_seconds)
+            match_arxiv(article, timeout_seconds=timeout_seconds, search_doi=nature)
             found = article.arxiv["arxiv_id"] if article.arxiv else "no preprint"
             if article.arxiv is None:
-                try:
-                    article.abstract = fetch_openalex_abstract(
-                        article.doi, timeout_seconds=timeout_seconds
-                    )
-                except Exception as exc:  # pylint: disable=broad-exception-caught
-                    print(f"OpenAlex abstract lookup failed for {article.doi}: {exc}")
+                _enrich_journal_abstract(article, nature=nature, timeout_seconds=timeout_seconds)
                 found += ", abstract" if article.abstract else ", teaser only"
+            elif nature:
+                article.abstract = None
             print(f"[{index}/{len(kept)}] {found}: {article.title[:80]}")
 
     payload = {
@@ -398,6 +398,26 @@ def run_fetch_journal(args: argparse.Namespace) -> int:
         + ", ".join(f"{key} {value}" for key, value in sorted(statuses.items()))
     )
     return 0
+
+
+def _enrich_journal_abstract(
+    article: JournalArticle, *, nature: bool, timeout_seconds: int
+) -> None:
+    try:
+        abstract = fetch_openalex_abstract(article.doi, timeout_seconds=timeout_seconds)
+        article.abstract = abstract or article.abstract
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        print(f"OpenAlex abstract lookup failed for {article.doi}: {exc}")
+    if nature and not article.abstract:
+        try:
+            abstract, teaser = fetch_nature_description(
+                article.doi, timeout_seconds=timeout_seconds
+            )
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            print(f"Nature abstract lookup failed for {article.doi}: {exc}")
+        else:
+            article.abstract = abstract
+            article.teaser = article.teaser or teaser or ""
 
 
 def run_library(args: argparse.Namespace) -> int:

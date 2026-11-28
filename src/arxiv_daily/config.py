@@ -35,6 +35,27 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 "Atomic, Molecular, and Optical Physics",
             ],
         },
+        "nature": {
+            "name": "Nature",
+            "abbrev": "Nature",
+            "provider": "nature",
+            "issn": "1476-4687",
+            "rss_url": "https://www.nature.com/nature.rss",
+        },
+        "nphys": {
+            "name": "Nature Physics",
+            "abbrev": "Nat. Phys.",
+            "provider": "nature",
+            "issn": "1745-2481",
+            "rss_url": "https://www.nature.com/nphys.rss",
+        },
+        "natmachintell": {
+            "name": "Nature Machine Intelligence",
+            "abbrev": "Nat. Mach. Intell.",
+            "provider": "nature",
+            "issn": "2522-5839",
+            "rss_url": "https://www.nature.com/natmachintell.rss",
+        },
     },
 }
 

@@ -9,7 +9,9 @@ from arxiv_daily.journals import (
     JournalArticle,
     WeekNotOver,
     fetch_journal_week,
+    fetch_nature_description,
     last_complete_week,
+    match_arxiv,
     parse_crossref,
     parse_rss,
     parse_search_results,
@@ -201,6 +203,95 @@ def test_fetch_journal_week_refuses_an_unfinished_week():
         )
 
 
+def test_nature_week_uses_crossref_dates_and_pagination_and_joins_rss_teaser(monkeypatch):
+    rss = RSS.replace(
+        b"<prism:publicationDate>2026-11-25T10:00:00+00:00</prism:publicationDate>",
+        b"<dc:date>2026-11-25</dc:date>",
+    ).replace(
+        b"<p>Author(s): Zhenyu Xiao and Shinsei Ryu</p><p>Magic spreads diffusively.</p><p>[Phys. Rev. Lett. 137, 220401] Published Wed Nov 25, 2026</p>",
+        b"<p>Nature, Published online: 25 November 2026</p>Magic spreads diffusively.",
+    )
+    paper = {
+        "DOI": "10.1103/AAAA-0001",
+        "title": ["Quantum state &amp; large language models"],
+        "author": [{"given": "Ada", "family": "Lovelace"}],
+        "published-online": {"date-parts": [[2026, 11, 25]]},
+        "volume": "654",
+        "page": "101–107",
+        "abstract": "<jats:p>Full abstract.</jats:p>",
+    }
+    notice = {**paper, "DOI": "10.1103/aaaa-0002", "title": ["Author Correction: A result"]}
+    earlier = {
+        **paper,
+        "DOI": "10.1103/aaaa-0003",
+        "published-online": {"date-parts": [[2026, 11, 13]]},
+    }
+
+    def fake_fetch(url, **_):
+        if url == "rss":
+            return rss
+        items = [paper] if "cursor=%2A" in url else [notice, earlier]
+        return json.dumps(
+            {"message": {"items": items, "total-results": 3, "next-cursor": "more"}}
+        ).encode()
+
+    monkeypatch.setattr("arxiv_daily.journals.fetch_url", fake_fetch)
+    source, query, articles = fetch_journal_week(
+        journal={
+            "provider": "nature",
+            "name": "Nature",
+            "abbrev": "Nature",
+            "rss_url": "rss",
+            "issn": "1476-4687",
+        },
+        start=date(2026, 11, 23),
+        end=date(2026, 11, 29),
+        today=date(2026, 11, 30),
+        timeout_seconds=1,
+    )
+    assert source == "crossref" and "1476-4687" in query
+    [article] = articles
+    assert article.doi == "10.1103/aaaa-0001"
+    assert article.section is None
+    assert article.title == "Quantum state & large language models"
+    assert article.authors == ["Ada Lovelace"]
+    assert article.journal_ref == "Nature 654, 101–107 (2026)"
+    assert article.teaser == "Magic spreads diffusively."
+    assert article.abstract == "Full abstract."
+
+
+def test_doi_search_finds_renamed_preprint(monkeypatch):
+    article = _article(doi="10.1103/aaaa-0001", title="A completely different journal title")
+
+    def fetch(url, **_):
+        return SEARCH_HTML if "searchtype=doi" in url else ""
+
+    monkeypatch.setattr("arxiv_daily.journals.fetch_html_page", fetch)
+    match_arxiv(article, timeout_seconds=1, search_doi=True)
+    assert article.arxiv["match"] == "doi"
+    assert article.arxiv["arxiv_id"] == "2606.13606"
+    assert len(article.arxiv_queries) == 2
+
+
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        (
+            '<section data-title="Abstract"><h2>Abstract</h2><p>Full &amp; public text.</p></section>',
+            ("Full & public text.", None),
+        ),
+        ('<section data-title="Introduction">', (None, "A teaser.")),
+    ],
+)
+def test_nature_description_distinguishes_abstract_from_teaser(monkeypatch, body, expected):
+    def fetch(url, **_):
+        assert url == "https://www.nature.com/articles/s42256-026-01327-4"
+        return '<meta name="dc.description" content="A teaser."/>' + body
+
+    monkeypatch.setattr("arxiv_daily.journals.fetch_html_page", fetch)
+    assert fetch_nature_description("10.1038/s42256-026-01327-4", timeout_seconds=1) == expected
+
+
 def test_parse_search_results_and_doi_match():
     [hit] = parse_search_results(SEARCH_HTML)
     assert hit.arxiv_id == "2606.13606"
@@ -362,3 +453,61 @@ sections = ["Quantum Information, Science, and Technology"]
     # An existing week is not re-fetched without --refresh.
     monkeypatch.setattr("arxiv_daily.cli.fetch_journal_week", None)
     assert main(["fetch-journal", "--week", "2026-W47", "--config", str(config)]) == 0
+
+
+def test_nature_cli_keeps_unsectioned_articles_and_enriches_abstracts(tmp_path, monkeypatch):
+    _library_tree(tmp_path)
+    config = tmp_path / "config.toml"
+    config.write_text(f"""
+[paths]
+raw_arxiv_dir = "{tmp_path / 'raw'}"
+raw_journals_dir = "{tmp_path / 'out'}"
+reports_dir = "{tmp_path / 'reports'}"
+notes_dir = "{tmp_path / 'notes'}"
+library_path = "{tmp_path / 'index/papers.jsonl'}"
+""")
+    preprint = _article(doi="10.1038/matched", section=None, abstract="Crossref text")
+    openalex = _article(doi="10.1038/indexed", section=None, abstract="Crossref text")
+    publisher = _article(doi="10.1038/unindexed", section=None)
+    monkeypatch.setattr(
+        "arxiv_daily.cli.fetch_journal_week",
+        lambda **_: ("crossref", "query", [preprint, openalex, publisher]),
+    )
+
+    def match(article, *, search_doi, **_):
+        assert search_doi
+        if article is preprint:
+            article.arxiv = {"arxiv_id": "2606.00001", "summary": "arXiv", "match": "doi"}
+
+    def openalex_abstract(doi, **_):
+        return "OpenAlex text" if doi == openalex.doi else None
+
+    def publisher_description(doi, **_):
+        assert doi == publisher.doi
+        return "Publisher text", None
+
+    monkeypatch.setattr("arxiv_daily.cli.match_arxiv", match)
+    monkeypatch.setattr("arxiv_daily.cli.fetch_openalex_abstract", openalex_abstract)
+    monkeypatch.setattr("arxiv_daily.cli.fetch_nature_description", publisher_description)
+    assert (
+        main(
+            [
+                "fetch-journal",
+                "--journal",
+                "natmachintell",
+                "--week",
+                "2026-W47",
+                "--config",
+                str(config),
+            ]
+        )
+        == 0
+    )
+    payload = json.loads((tmp_path / "out/natmachintell/2026-W47.json").read_text())
+    assert payload["section_counts"] == {"Unsectioned": 3}
+    assert payload["sections"] is None and payload["count"] == 3
+    matched, indexed, unindexed = payload["articles"]
+    assert matched["daily"]["status"] == "recommended"
+    assert matched["abstract"] is None and matched["arxiv"]["summary"] == "arXiv"
+    assert indexed["abstract"] == "OpenAlex text"
+    assert unindexed["abstract"] == "Publisher text"

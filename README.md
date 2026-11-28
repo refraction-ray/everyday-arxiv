@@ -39,7 +39,7 @@ You mainly need to know three workflows:
 
 - `Bootstrap`: set up your private research profile from Google Scholar, BibTeX, paper lists, or your own notes.
 - `Daily ArXiv`: fetch papers for today or a specified date, recommend what is worth reading, optionally do close reading, generate promising research ideas, and check for missing citations.
-- `Journal Weekly`: once a week, scan a journal's new issue (Physical Review Letters by default), find each article's arXiv preprint, and report only what your daily arXiv reading has not already shown you.
+- `Journal Weekly`: once a week, scan a journal's new issue (Physical Review Letters by default, or Nature, Nature Physics and Nature Machine Intelligence as one combined report), find each article's arXiv preprint, and report only what your daily arXiv reading has not already shown you.
 - `Feedback Memory`: when you react to a paper or idea, the agent records a simple positive/neutral/negative score and only promotes stable patterns into your long-term profile.
 
 Everything else is implementation detail for the agent.
@@ -109,6 +109,10 @@ The repository gives the agent a stable workspace:
 - local report and cache folders ignored by Git.
 
 You should not need to memorize the commands. If you are curious, the agent-facing instructions live in `agents.md`.
+
+## Weekly Journal Cache
+
+Run `arxiv-daily fetch-journal --journal <key> --week YYYY-Www` for a completed ISO week. The available keys are `prl`, `nature`, `nphys`, and `natmachintell`. Nature Portfolio weeks use Crossref's online publication dates and keep all sections. The cache links arXiv matches to the daily history and includes full abstracts when OpenAlex or the publisher supplies them.
 
 ## HTML Report Preview
 

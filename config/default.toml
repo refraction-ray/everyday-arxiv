@@ -23,3 +23,24 @@ sections = [
   "Statistical Physics; Classical, Nonlinear, and Complex Systems",
   "Atomic, Molecular, and Optical Physics",
 ]
+
+[journals.nature]
+name = "Nature"
+abbrev = "Nature"
+provider = "nature"
+issn = "1476-4687"
+rss_url = "https://www.nature.com/nature.rss"
+
+[journals.nphys]
+name = "Nature Physics"
+abbrev = "Nat. Phys."
+provider = "nature"
+issn = "1745-2481"
+rss_url = "https://www.nature.com/nphys.rss"
+
+[journals.natmachintell]
+name = "Nature Machine Intelligence"
+abbrev = "Nat. Mach. Intell."
+provider = "nature"
+issn = "2522-5839"
+rss_url = "https://www.nature.com/natmachintell.rss"
