@@ -95,22 +95,4 @@ Distinguish clearly between:
 
 ## Feedback Integration
 
-At the end of each substantive paper-discussion turn, run the `feedback-memory` checklist.
-
-Write feedback when:
-
-- The user gives explicit `+1`, `+2`, `-1`, `-2`, or evaluative language.
-- The user asks several substantive follow-up questions about the same paper.
-- The user connects the paper to their research interests.
-- The user asks for concrete future ideas or actionability.
-
-Scoring convention:
-
-- `score: 1`: Several substantive follow-ups or mild positive interest.
-- `score: 2`: Explicit strong praise, high priority, or strong reusable preference.
-- `score: -1`: Skeptical or weak negative judgment.
-- `score: -2`: User concludes the paper is trivial, cheating, wrong, not useful, or should be avoided.
-
-Several rounds of substantive discussion count as weak positive interest by default unless the user shows an obvious negative attitude. Purely logistical questions do not count.
-
-Use `feedback-memory` for durable idea records. Paper notes may contain lightweight possible ideas, but `user_profile/ideas.local.jsonl` should only be created or updated through the feedback-memory workflow.
+At the end of each substantive paper-discussion turn, run the `feedback-memory` skill's turn-end check. That skill owns the triggers, the scores and the profile-promotion rules; do not apply a separate scale here. Durable idea records go through it as well: a paper note may hold lightweight possible ideas, but `user_profile/ideas.local.jsonl` is written only by the feedback-memory workflow.

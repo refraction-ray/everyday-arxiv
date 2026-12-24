@@ -5,22 +5,14 @@ description: "Use proactively whenever the user gives feedback on a paper or ide
 
 # Feedback Memory
 
-Trigger this skill proactively during conversation, not only when the user explicitly asks to save memory.
+Trigger this skill proactively, not only when the user asks to save something. Check it before ending any turn in which the user gives feedback on a recommended paper, a close-reading result, a citation-check judgment or a research idea, asks to update preferences, or shows an implicit preference signal even without saying "remember":
 
-When the user gives feedback or enters sustained discussion about a recommended paper, close-reading result, citation-check judgment, or research idea, you should stop and check whether this skill should be applied before ending the turn.
+- repeated follow-up questions about the same paper, mechanism, setup or idea after the first explanation;
+- requests for concrete research ideas, extensions, feasibility, implementation routes, or connections to their own work;
+- evaluative language such as "interesting", "promising", "worth looking at", "this is useful", or 「有意思」「值得看」「可以做」「有启发」「和我的兴趣相关」;
+- favourable contrast with weaker generic recommendations, or asking why something is useful.
 
-Use this skill when the user gives feedback on a recommended arXiv paper, a close-reading result, a citation-check judgment, or a research idea, or when they ask to update preferences from prior feedback.
-
-Also use this skill for implicit preference signals during an active paper or idea discussion. Trigger on these signals even when the user does not explicitly say "remember", "save", or "record":
-
-- The user keeps asking follow-up questions about the same recommended paper, mechanism, setup, or idea after an initial explanation.
-- The user asks for concrete research ideas, extensions, feasibility, implementation routes, or connections to their own work after discussing a paper.
-- The user gives positive evaluative language such as "interesting", "very interesting", "promising", "worth looking at", "this is useful", "this connects to my interests", or equivalent Chinese phrases such as "有意思", "挺有意思", "值得看", "可以做", "有启发", "和我的兴趣相关".
-- The user contrasts a paper or idea favorably against weaker generic recommendations, or asks to dig deeper into why it is useful.
-
-Treat these as lightweight feedback. Prefer recording a modest paper or idea score and a concise reason over silently ignoring the signal.
-
-In short: user feedback or meaningful follow-up discussion after a recommendation should default to checking this skill, not default to being treated as ordinary conversation.
+Treat these as lightweight feedback: record a modest score and a concise reason rather than ignoring the signal.
 
 This skill is separate from `arxiv-daily`: daily screening finds candidates; feedback-memory maintains the user's evolving taste.
 
@@ -30,7 +22,8 @@ This skill is separate from `arxiv-daily`: daily screening finds candidates; fee
 - Feedback schema example: `user_profile/feedback.example.jsonl` public.
 - Idea log: `user_profile/ideas.local.jsonl` private, gitignored.
 - Idea schema example: `user_profile/ideas.example.jsonl` public.
-- Durable profile: `user_profile/research_interests.local.md` private, gitignored.
+- Main profile: `user_profile/research_interests.local.md` — condensed rules read on every run; private, gitignored.
+- Profile archive: `user_profile/research_interests.history.local.md` — every dated observation, verbatim; not read on a normal run; private, gitignored.
 
 If a private file is missing, create it only when needed. Do not write user-specific feedback into public template/example files.
 
@@ -99,31 +92,19 @@ Status rules:
 
 Do not delete rejected ideas. Keeping them helps avoid regenerating the same weak idea later.
 
-## Profile Promotion
+## Profile Updates: Archive First, Review Weekly
 
-Single feedback entries are evidence, not durable profile changes.
+Single feedback entries are evidence, not profile changes. The profile has two layers: the main profile (condensed rules, under about 2500 words, read on every run) and the archive (dated, verbatim, read only during reviews).
 
-After appending feedback, inspect recent feedback only enough to decide whether a stable pattern exists. Promote feedback into `user_profile/research_interests.local.md` only when at least one condition holds:
+- **Default: append to the archive.** Write a reusable signal as a dated note under `Entries Since Last Review` in the archive: a pattern that looks stable, a calibration lesson, or a paper-specific judgment worth remembering. Do not touch the main profile. Single ordinary signals stay only in `feedback.local.jsonl`.
+- **Exception: explicit instructions.** When the user explicitly sets or corrects a rule (for example "remember this", "from now on", a new citation anchor, or an email-style rule), change the matching rule in the main profile at once, in condensed form rather than as a quotation. Log the user's own words in the archive.
+- **Weekly review.** Run it when the main profile's `Last reviewed` date is seven or more days old and a recommendation run or a feedback event is being handled. Read only the archive entries added since that date. Merge each refinement into the rule it refines, in condensed wording; add a new rule only when a pattern is stable (two or more agreeing entries, or one strong and clearly reusable entry); leave everything else in the archive. Then move the reviewed entries into a dated `## Reviewed YYYY-MM-DD` block and update `Last reviewed`. If the main profile has grown past about 2500 words, condense it in the same pass; the original wording stays in the archive. Report the review in one line of the reply.
 
-- The user explicitly says to remember, update the profile, or treat the preference as stable.
-- At least two weak feedback records have the same direction and a similar reason, topic, method, setup, or style.
-- Cumulative feedback for a clearly identifiable theme reaches `>= 2` or `<= -2`.
-- A single `score: 2` or `score: -2` entry has a clear reason that identifies a reusable preference.
-- A single negative item is exceptionally explicit, for example "I never want this kind of idea again."
-
-When promoting, add a dated note under the most appropriate profile section, usually `Active Interests`, `Methods And Skills`, `Negative Preferences`, or `Feedback Log`.
-
-Preserve old profile content unless the user explicitly supersedes it. Prefer additive dated notes such as:
-
-```text
-- 2026-05-21: Feedback on multiple recommendations suggests stronger interest in X when it connects to Y, and lower interest in generic Z extensions.
-```
-
-Do not overfit durable preferences to one paper.
+The main profile holds rules, not evidence: no dates, quotations, or paper-by-paper history, apart from the arXiv IDs a rule needs. Do not overfit a rule to one paper.
 
 ## Before Future Recommendations
 
-When running recommendations, use `research_interests.local.md` as the durable source of preference and consult `feedback.local.jsonl` for recent evidence that may not yet be promoted.
+When running recommendations, use the main profile `research_interests.local.md` as the source of preference. Consult the archive's `Entries Since Last Review` and `feedback.local.jsonl` only for recent evidence that the weekly review has not yet merged.
 
 Recent negative feedback can downrank similar papers or ideas even before it becomes a permanent profile rule, but explain this only when it affects a recommendation.
 
@@ -134,6 +115,6 @@ To ensure feedback and research preferences are recorded smoothly and actively w
 1. **Mandatory Response Checklist**: Before completing any turn, the agent must check if:
    - The user asked two or more consecutive technical questions about a recommended paper, setup, or idea.
    - The user expressed positive/negative sentiment, connected the work to their own research, or discussed concrete extensions/actionability.
-2. **Proactive Update Execution**: If either condition is met, the agent must immediately log the feedback (kind `paper` or `idea` with appropriate score and reason) to `user_profile/feedback.local.jsonl` and promote it to `user_profile/research_interests.local.md` (via a dated note) *in the current turn* before returning the final text.
+2. **Proactive Update Execution**: If either condition is met, log the feedback (kind `paper` or `idea`, with score and reason) to `user_profile/feedback.local.jsonl` in the current turn. A reusable signal also gets a dated archive entry, and an explicit instruction also changes the main profile (see Profile Updates). Run the weekly review if it is due.
 3. **Conversational Confirmation**: At the very end of the response, the agent must append a concise, parenthetical confirmation to keep the user informed.
-   - *Example*: `*(I have logged your interest in the MixT tensor-structured compression model and updated your active interests profile to reflect this.)*`
+   - *Example*: `*(I have logged your interest in the MixT tensor-structured compression model and noted it in the profile archive for the weekly review.)*`

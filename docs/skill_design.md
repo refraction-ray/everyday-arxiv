@@ -49,8 +49,8 @@ Mode `recommend`:
 Mode `recommend+citation_check`:
 
 - Run everything in `recommend`.
-- Identify papers strongly related to specific user papers.
-- Inspect references when possible.
+- Screen the whole batch by title and abstract, whether or not a paper is recommended, for papers probably related to a specific user paper; screen mainline anchors closely and skip off-mainline ones.
+- Download sources and inspect references only for those probable suspects, optionally in parallel subagent batches; record each suspect's outcome.
 - Flag likely missing citations.
 - Draft factual, polite citation-request emails.
 

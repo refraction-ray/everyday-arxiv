@@ -99,9 +99,11 @@ After downloading sources, rebuild the library so they are indexed and a later d
 
 ## Chat or Receipt
 
-Lead with the useful result: the main papers, each with the published reference and the arXiv link, and one line on why it matters. Then `仅读了摘要（建议自己看原文）`, one line per article with its DOI link. Then one line each for `已读过、本周发表`, `Daily 漏掉的`, and `引用了你的工作`, omitting empty ones.
+The receipt is pushed to the user's phone, so lead with the useful result. This applies to PRL and to the Nature Portfolio run alike.
 
-For the Nature Portfolio run keep the chat or receipt short, because it is what gets pushed: the few papers worth reading this week across the three journals, one line each — title with its DOI link, the journal, and one sentence on why it matters — with off-profile entries marked. Then the abstract-only, already-read and citation lines only when non-empty. If nothing qualifies, say that in one line. The full detail stays in the report.
+- **Main papers.** For each: the published reference with its DOI link and, when matched, the arXiv link; the journal (for the Nature Portfolio run); and **two or three sentences** — what it does, the method or mechanism behind it, and why it matters. One line is rarely enough to make a paper clear; three sentences that make it clear is the bar. Name the main authors and their institutional affiliations, read from the source's title block (`\affiliation`, `\institute`, `\email`) or, for an article without a preprint, from Crossref metadata when it carries them. Mark `Off-Profile` entries. Do not reduce a paper to a headline or paste its abstract in place of an explanation.
+- **Then**, one line each and only when non-empty: `仅读了摘要（建议自己看原文）` (one line per article with its DOI link, saying the judgment rests on the abstract alone), `已读过、本周发表`, `Daily 漏掉的`, `引用了你的工作`.
+- If nothing qualifies, say so in one line. Full detail stays in the report.
 
 ## Validation
 

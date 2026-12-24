@@ -176,8 +176,8 @@ Do not invent private preferences when the evidence is ambiguous. Mark uncertain
 
 When writing `research_interests.local.md`:
 
-- Preserve existing useful content.
-- Add a dated update entry.
+- Preserve existing useful content. If the profile already exists, follow the two-layer rule of the feedback-memory skill: the main profile holds condensed rules only, and dated evidence and superseded wording go to `research_interests.history.local.md`.
+- Log the update as a dated entry in the archive.
 - Separate inferred interests from user-confirmed interests when needed.
 - Keep wording operational for future recommendation agents.
 - Include negative guidance against banal idea generation.

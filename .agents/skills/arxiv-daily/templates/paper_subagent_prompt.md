@@ -44,11 +44,11 @@ Classify:
 - `medium`: useful adjacent method/context, but not central.
 - `low`: mostly keyword overlap or outside current priorities.
 
-If relevance is `low`, stop and return a short reason. Do not perform citation checks or close reading.
+If relevance is `low`, stop the recommendation track and return a short reason. Do not perform close reading. Still run the citation check below if the title and abstract make a relation to a specific user paper probable.
 
 ### 2. Citation Gate
 
-Only if the paper is strongly related to profile anchors, inspect `.tex`, `.bbl`, and `.bib` with targeted `rg` searches.
+If the title and abstract make a relation to a specific user paper probable (judged by the profile's Citation-Check Tiers; off-mainline anchors are not checked), inspect `.tex`, `.bbl`, and `.bib` with targeted `rg` searches, even when recommendation relevance is `low`. The citation check is independent of the relevance classification. Shared keywords alone are not a reason to search the bibliography.
 
 Search for relevant anchors from the local profile, including user-name variants and title/software/topic phrases. Examples include:
 
@@ -59,6 +59,8 @@ Search for relevant anchors from the local profile, including user-name variants
 - many-body localization, Stark MBL, quasiperiodic MBL
 - variational quantum-neural hybrid eigensolver, VQNHE, VQE/QAOA anchors
 - stabilizer ground states, Clifford/stabilizer simulation
+- AI-agent / LLM benchmarks and workflows for quantum programming, experiments or control, using the matching anchors from the local profile
+- The specific user paper the paper was matched to (title, arXiv ID, key phrases from `user_profile/papers.local.jsonl`)
 
 Report:
 

@@ -140,7 +140,7 @@ Google Scholar 会对自动访问进行限流。User Bootstrap 应把 HTTP 429 �
 模式至少包括：
 
 - `recommend`: 兴趣匹配、推荐、必要精读、稀疏 idea 生成。
-- `recommend+citation_check`: 在 `recommend` 基础上增加强相关论文的引用检查和邮件草稿。
+- `recommend+citation_check`: 在 `recommend` 基础上增加引用检查和邮件草稿。先只看整批的题目和摘要，挑出大概率与用户某篇具体工作相关的论文（不限于被推荐的），只给这些论文下载源码查参考文献；按用户工作的主线程度分档（主线盯紧，非主线不查；分档写在本地 profile 里）。候选较多时可分批交给子代理并行查。
 
 ## 5. Open-Source Boundary
 

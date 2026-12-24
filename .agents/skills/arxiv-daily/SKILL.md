@@ -20,9 +20,10 @@ Use this skill for daily arXiv recommendations, close reading, cautious gated id
 
 - Read the local profile before ranking: active and lower-priority topics, methods, citation anchors, email additions, negative preferences. If it is absent or incomplete, ask targeted questions instead of inventing durable preferences.
 - Run the two screening tracks of the next section independently — concrete value to the user, and the sparse field-level-importance audit — and rank each by its own criterion rather than by broad keyword overlap.
+- The citation check has its own scope: a title-and-abstract screen of the whole batch against the user's own papers, tiered by how central each user paper is, whether or not the paper is recommended. Recommendation ranking never decides which papers get a citation check, and sources are downloaded only for probable suspects.
 - Never invent papers: load the fetched JSON, extract actual IDs, and verify every referenced paper exists there before recommending, inspecting or reporting it.
 - Recommend up to 10 papers; do not pad weak matches, and do not list non-recommended papers unless the user asks for diagnostics.
-- Do not spawn subagents, paper workers or other delegated agents unless the user explicitly asks for them. Depth, thoroughness, a full run or a daily recommendation do not count as permission.
+- Do not spawn subagents, paper workers or other delegated agents unless the user explicitly asks for them. Depth, thoroughness, a full run or a daily recommendation do not count as permission. The one standing exception is the parallel citation batches described under Citation Checks.
 
 ## Two Recommendation Tracks
 
@@ -34,83 +35,44 @@ Use the local profile to identify papers that are especially valuable for the us
 
 ### Field-Level Importance
 
-Scan the full fetched batch in the requested quantum category, including papers with weak or no profile match. This is a breakthrough-level audit for the rare paper that could alter the direction of multiple important quantum-information subfields or remove a core field-wide bottleneck. It is not a second source of ordinary recommendations and is a prospective judgment based on the paper's actual contribution, not a claim that impact has already been demonstrated. If no paper clears the gate, omit the field-level track from the user-facing report entirely.
+Scan the full batch, including papers with weak or no profile match, for the rare paper that could change the direction of several quantum-information subfields or remove a bottleneck shared across the field. **The bar is roughly one or two papers a month, not one a day.** When in doubt, leave it out; most days nothing qualifies, and then the track is omitted from the report entirely — no candidates, shortlist, honorable mentions or "suspects" just to show the audit ran.
 
-Treat a paper as a field-level candidate only when close reading supports a concrete case such as one or more of the following, and only after the negative tests below are passed:
+A paper qualifies only when source or full-text reading lets you state all of the following:
 
-- A fundamental theorem, mechanism, or conceptual result that changes how a central problem is understood or resolves a significant longstanding obstacle.
-- A genuinely general method, framework, or resource that opens a capability for multiple quantum-information subfields, rather than an improvement confined to one narrow setup.
-- A decisive experimental demonstration that materially moves a meaningful feasibility boundary or establishes a new capability, with evidence strong enough to support broad attention.
-- A result that is likely to redirect standard protocols, benchmarks, architectures, or research practice across a substantial part of the field, rather than merely reporting a small state-of-the-art gain.
-- A surprising unification or observation whose consequences plausibly extend well beyond the paper's immediate model or application.
+- the precise central result and what is genuinely new;
+- the concrete protocols, architectures, benchmarks or research practices across several subfields it could change, so that it is breakthrough-level rather than strong within one subfield;
+- why it survives comparison with the strongest nearby prior work;
+- the decisive theorem, experiment or cross-setting evidence behind the broad claim, and the assumptions that qualify it.
 
-The field-level gate is a conjunction, not a checklist from which one item is enough. Before including a field-level recommendation, be able to state all of the following from the paper or its source:
+Never label these field-level by themselves: a specialized inequality, converse or capacity bound without a field-wide consequence; a resource theory or diagnostic confined to one construction; a method shown on one model, platform or application; a modest state-of-the-art gain or a large but narrow numerical one; a proof-of-concept whose broad use is hypothetical. Famous authors, prestigious affiliations, venue, a dramatic title, press-release tone, fashionable keywords, or the absence of citations on a same-day paper are not evidence. "Important in its subfield" or "potentially general" stays on the profile track or is omitted.
 
-- The precise central result and what is genuinely new.
-- Why it can affect multiple important questions or subfields, or remove a bottleneck that is genuinely shared across the field.
-- Why the result is breakthrough-level rather than merely a strong result within one subfield: identify the concrete downstream protocols, architectures, benchmarks, or research practices it could change.
-- Why the claim survives a prior-art and negative-control comparison, including the strongest nearby results that make the claim look incremental.
-- What decisive theorem, experiment, or cross-setting evidence supports the broad-impact claim, and what assumptions or limitations qualify it.
-
-Apply these hard exclusions before assigning the label. Never label the following field-level importance by themselves: a new inequality or converse for a specialized problem; an abstract capacity/bound result without a clear field-wide consequence; a formal resource theory or diagnostic confined to one construction; a method demonstrated only on one model, platform, or narrow application; a modest state-of-the-art improvement; a proof-of-concept framework whose broad utility remains hypothetical; or a paper whose importance is inferred from authors, venue, title, citation absence, or fashionable keywords. For these papers, use the ordinary profile track when relevant or omit them.
-
-Do not let a field-level label override the user's taste in an ordinary daily list. An out-of-profile paper should enter only if it clears this exceptional breakthrough gate. If the evidence is merely “important in its subfield,” “worth knowing,” or “potentially general,” it is not field-level importance.
-
-Do not use famous authors, prestigious affiliations, a dramatic title, a press-release tone, broad keywords, a large but narrow numerical gain, or the absence of citations on a same-day paper as evidence of field-level importance. If the evidence is suggestive but does not clear the gate, keep the paper on the ordinary profile track when appropriate or omit it; do not label it a breakthrough. In reports, label qualifying entries `Field-Level Importance` or the equivalent Chinese label and state that this is a high-confidence prospective assessment. Do not use `field-changing` as an unqualified fact.
-
-Field-level entries count toward the same limit only when that gate is cleared, and displace a profile-match paper only then. If nothing clears it, do not report a candidate, shortlist, honorable mention or “field-level suspect” merely to show the audit was performed.
+A qualifying entry is labelled `Field-Level Importance` (or the Chinese equivalent) and described as a high-confidence prospective assessment, never as an unqualified "field-changing" fact. It counts toward the 10-paper limit and may displace a profile match only after clearing this gate.
 
 ## Fetching And Paths
 
-Fetch metadata with the project CLI. The normal command is:
+Background, page-selection logic and past incidents (stale CDN copies, partially generated pages, the cross-list filter) are in `docs/arxiv_fetching.md`. Read it when a fetch looks wrong or before changing fetch code; the rules below are what a run needs.
 
 ```bash
-.conda/arxiv-daily/bin/arxiv-daily fetch --date YYYY-MM-DD --category quant-ph
+.conda/arxiv-daily/bin/arxiv-daily fetch --category quant-ph
 ```
 
-Every fetch selects by **announcement date**: the batch arXiv published on the requested date, which is what a reader actually sees on the listing page that day. That is the one primary selection, because arXiv's API publishes no announcement-date field and `submittedDate` is a UTC submission timestamp that only partly overlaps the batch (a submitted-date slice is used only as the labelled fallback described below):
+- **Date.** Without `--date` the batch is today's; `--date YYYY-MM-DD` re-fetches one day. Each fetch also re-reads the most recent earlier batch and backfills late additions (`--no-reconcile` skips it; `arxiv-daily reconcile --days N` does it by hand). Screen the late additions in today's report, attributed to their own batch date.
+- **Announcement date.** A batch is every paper first announced that day — new submissions plus cross-lists (`listing_section` `new`/`cross`), replacements excluded — read from the catch-up page. Never rebuild a batch from `submittedDate`; a Monday batch routinely holds Friday-to-Sunday submissions. Before the 20:00 ET announcement the current date has no batch; that is not a failure.
+- **Counts are snapshots.** A same-day page can be partially generated and grow later, so never state that a same-day batch is complete, and never treat `complete` in run metadata (which only checks `new + cross = count`) as proof of finality.
+- **Limits.** Catch-up pages exist only for the past 90 days. A date with no announcement has no batch, and the CLI names the newest batch in a one-line message. Outside the window the CLI degrades to a **submitted-date slice** (`source: "api-submitted-slice"`, `date_convention: "submitted_date_slice"`). A slice is not the batch: say so in the first sentence of the chat reply, at the top of the Markdown report, and in `Run Metadata`, naming what it misses (earlier-submitted papers announced that day, and same-day submissions announced the next day). Never compare its count with a listing figure, and never let it become the "today" baseline.
+- **Truncation and the API.** The whole batch is always collected. `--max-results N` caps it and marks the cache `query` with `[truncated to N of M papers]`. The arXiv API is used only for optional timestamp enrichment; `--no-api` disables it. An enrichment failure is recorded in `query` and does not fail the fetch.
+- **Failures.** Report the date, category and concrete error to the user. Never substitute a cached or adjacent-date batch unless the user asks for it after seeing the failure.
+- **Source of truth.** Recommend only papers in the generated JSON cache. Record its `source` (`catchup`, `list`, or `api-submitted-slice`) and `query` in `Run Metadata`. All paths use the announcement date, not the run date.
+- **Already processed.** If `data/reports/YYYY-MM-DD/recommendations.md` or `.html` exists and `run_metadata.json` names the same `source_date` and category, the batch is done: tell the user and link the files, and do not re-rank, re-download or overwrite anything. Re-run only on an explicit refresh or re-audit request, or when the existing report is incomplete or its metadata does not match. On a day with no batch yet (before the announcement, a weekend or holiday) the CLI names the newest batch; if that batch already has a report, stop and say so.
 
-- Weekend and moderator-held submissions are announced together with the following batch, so a Monday announcement batch routinely contains papers submitted on Friday, Saturday, and Sunday.
-- A submission-date window therefore misses 30-50% of a Monday batch, and it also includes same-day submissions that will only be announced the next day.
-- Before the 20:00 ET announcement, the current date has no batch at all; that is expected, not a fetch failure.
+Paths:
 
-**Which page serves the date.** The requested date is read from its **catch-up page** (`arxiv.org/catchup/<category>/YYYY-MM-DD`), which is indexed by announcement date and needs no pagination. `arxiv.org/list/<category>/new` mirrors only the newest batch and is regenerated later than the catch-up index, so the CLI uses it for two things only: naming the newest batch when the requested date has none, and serving that batch when the catch-up page is still empty. Do not conclude that a date has no batch from a listing page whose printed date is older — on 2026-11-16 the listing still showed the 2026-11-13 batch while the 2026-11-16 catch-up page already held the complete batch. Both pages are requested with `abs=True` and both have their printed announcement date verified, so titles, authors, comments and abstracts come from the page and a batch fetch never depends on the API.
+- Metadata JSON: `data/raw/arxiv/YYYY-MM-DD/quant-ph.json` (or another category filename).
+- Sources: `data/raw/arxiv/YYYY-MM-DD/sources/ARXIV_ID/`, bare ID without `vN`.
+- Reports: `data/reports/YYYY-MM-DD/recommendations.md`, `recommendations.html`, `citation_alerts.md`, `run_metadata.json`.
+- Idea log: `user_profile/ideas.local.jsonl`.
 
-**What a batch is.** Every paper first announced that day: the page's new submissions plus its cross-lists, tagged in the cache as `listing_section: "new"` or `"cross"`. Replacements are excluded. The cross-list section also carries papers announced on an earlier day that only now gained the category; the CLI filters those locally, without reading a second page. A cross-list survives when its ID is at or above the batch's first new submission, or when it shares its `YYMM` with the batch's newest new submission — the same-month test keeps a genuine new cross-list submitted just before the batch's first new submission (2026-11-16: `2611.17366`), and keeps a first-of-month batch, whose submissions all carry the previous month's `YYMM`. Dropped IDs are recorded in the cache `query` field.
-
-**Stale copies, and pages that grow.** Both pages are cached by arXiv's CDN in copies keyed on `Accept-Encoding`, and the copies go stale at different times: on 2026-11-16 the compressed copy of one catch-up URL listed 44 new submissions while the uncompressed copy listed 64, each internally consistent with its own `(showing N of N entries)` figures, so nothing errors and the batch is silently undercounted. The client therefore requests `Accept-Encoding: identity`; a cache that carries 51 papers is the stale copy. A page can also gain entries later in the same day, so a same-day count is a snapshot, not a final figure: the same page went from 128 entries (`New 64`, `Cross 10`, `Replacement 54`) at 11:00 to 131 (`New 65`, `Cross 10`, `Replacement 56`) at 12:20, the addition being a submission from the previous Friday evening. If a count is in doubt, re-read the page and compare it against the figures the page prints.
-
-**Two hard limits.** arXiv serves catch-up pages only for the past 90 days, and a date on which arXiv announced nothing has no batch, so no empty cache is written. A catch-up request outside the window answers HTTP 400, and so does a request for a future date; the CLI tells them apart by comparing the requested date with the newest batch, and reports a missing batch as a single-line message naming that newest batch.
-
-A date older than the 90-day window cannot be rebuilt as a batch, because the API has no announcement-date field. For that case the CLI degrades to a **submitted-date slice**: it calls the arXiv API for `submittedDate=[D0000 TO D2359]` and writes the result with `source: "api-submitted-slice"` and `date_convention: "submitted_date_slice"`. This fallback only fires when no cache exists for that date; if one does, the CLI refuses rather than overwriting an announcement batch with a slice. A slice is not the batch, so:
-
-- Say so explicitly at the top of the Markdown report and in `Run Metadata`, naming the convention and what it misses: papers announced that day but submitted on earlier days (weekend and moderator-held submissions), plus papers submitted that day that belong to the next day's batch.
-- Say so in your chat reply to the user, in the first sentence about the batch.
-- Never compare its `count` against a listing `(showing N of N entries)` figure, and never let it silently become the "today's arXiv" baseline.
-
-The only other role of the API (`export.arxiv.org`) is optional enrichment, which replaces the announcement-date placeholder with real submission timestamps; `--no-api` disables that and the slice, and is the right choice on networks where the host is unreachable. When enrichment fails the fetch still succeeds, the cache `query` records the error, and `published`/`updated` hold the announcement date.
-
-The whole batch is always collected. `--max-results N` is an explicit cap: the CLI prints a warning and appends `[truncated to N of M papers]` to the cache `query` field, so a capped cache can never be mistaken for a complete batch.
-
-For fetch failures (rate limiting, network errors, HTTP errors, parser errors, changed page structure), report the failure directly to the user with the requested date/category and the concrete error. Do not substitute a cached or adjacent-date batch unless the user explicitly asks for that after seeing the failure.
-
-Treat the generated JSON cache as the source of truth for recommendation work, and record it in `Run Metadata`: `source` is `catchup` for the normal path, `list` when the catch-up page was empty and the listing served the newest batch, and `api-submitted-slice` for the out-of-window fallback, whose `date_convention` is then `submitted_date_slice`; the `query` field holds the URLs or search query actually used plus any excluded-cross-list, enrichment or truncation note. Do not recommend any paper unless it appears in the generated JSON cache.
-
-All generated paths use the announcement date, not the agent run date. That date is what the user means by "today's arXiv".
-
-Before starting metadata ranking, source inspection, citation checks, or report generation, check whether the resolved source date and category already have a recommendation report. If `data/reports/YYYY-MM-DD/recommendations.md` or `data/reports/YYYY-MM-DD/recommendations.html` exists and `run_metadata.json` identifies the same `source_date` and category, treat that batch as already processed. For an ordinary daily request on a date with no batch yet (before the announcement, or a weekend/holiday), the CLI refuses and its message names the newest batch date; if that newest batch already has a report, stop and tell the user so, with links to the existing files. Do not reread, re-rank, redownload, or overwrite the report. Only rerun the workflow when the user explicitly requests a refresh, re-audit, updated citation check, or another material change, or when the existing report is incomplete or its metadata does not match the resolved batch.
-
-Required path structure:
-
-- Metadata JSON: `data/raw/arxiv/YYYY-MM-DD/quant-ph.json` or another category filename.
-- Source files: `data/raw/arxiv/YYYY-MM-DD/sources/ARXIV_ID/`, where `ARXIV_ID` is the bare ID without a `vN` suffix.
-- Recommendation report: `data/reports/YYYY-MM-DD/recommendations.md`.
-- HTML recommendation report: `data/reports/YYYY-MM-DD/recommendations.html`.
-- Citation alerts: `data/reports/YYYY-MM-DD/citation_alerts.md`.
-- Report metadata: `data/reports/YYYY-MM-DD/run_metadata.json`.
-- Persistent idea log: `user_profile/ideas.local.jsonl`.
-
-These daily paths are what the paper library (`data/index/papers.jsonl`, see `agents.md`) indexes, and the weekly journal workflow reads a paper's daily history from it; keep the report filenames and the `paper-<slug>` card anchors stable so a recommendation stays recognizable.
+The paper library (`data/index/papers.jsonl`, see `agents.md`) indexes these paths, and the journal-weekly workflow reads a paper's daily history from it, so keep the report filenames and the `paper-<slug>` card anchors stable.
 
 ### Downloading And Extracting Sources
 
@@ -129,7 +91,12 @@ Options:
 ## Staged Recommendation Workflow
 
 1. **Metadata pass.** Rank every cached paper from metadata only. The abstract lives under `summary`, not `abstract`; use `title`, `summary`, `categories`, `authors`, `comment`, and verify every referenced ID against the fetched JSON.
-2. **Screening.** Over the *complete* batch, run the field-level-importance screen separately from profile ranking — metadata may flag a suspect but cannot establish field-level importance. Then pick a bounded candidate set: roughly 5-12 profile-track papers, the citation-check suspects, and those few field-level suspects. Do not pad either track with weak papers.
+2. **Screening.** Over the *complete* batch, run three screens independently:
+   - the profile ranking, which picks roughly 5-12 profile-track papers;
+   - the field-level-importance screen, where metadata may flag a suspect but cannot establish field-level importance;
+   - the citation-check screen described under Citation Checks, which reads titles and abstracts only and keeps the papers probably related to a specific user paper. It is not bounded by the recommendation count and does not depend on the other two screens.
+
+   The candidate set is the union of the three. Do not pad the recommendation tracks with weak papers; a citation-check suspect is inspected for its bibliography and is not thereby recommended.
 3. **Source inspection.** Download or reuse the candidates' sources with the CLI `download` command and apply the progressive gates locally. While reading each source, record its provenance from the title block (`\affiliation`, `\institute`, `\email`); the local profile decides what a weak or missing affiliation means for the shortlist, and that test only removes papers — a prestigious affiliation, author or title is never positive evidence of importance.
 4. **Aggregation.** Write one unified ranking. Mark each paper `Profile Match`, `Field-Level Importance`, or both; keep a qualifying field-level paper visible even when profile similarity is low; and verify citation-email evidence in the sources before it reaches `citation_alerts.md`.
 
@@ -137,16 +104,15 @@ Paper workers are optional, not the default: spawn them only when the user expli
 
 ## Optional Paper-Worker Subagent Responsibilities
 
-This section applies only when the user explicitly requested subagents, delegation, parallel agents, or worker-based paper inspection in the current request. Call them with `templates/paper_subagent_prompt.md`.
+This section applies only when the user explicitly requested subagents, delegation, parallel agents or worker-based paper inspection in the current request (the citation batches under Citation Checks are separately authorized). Call them with `templates/paper_subagent_prompt.md`.
 
 - Handle exactly one paper and return structured evidence, not a polished report.
 - The main agent decides whether it prefetches sources for the candidate set (fewer permission prompts) or lets workers acquire their own, says which in the worker prompt, and constrains downloads to the assigned paper. Keep non-overlapping work going while workers inspect, then aggregate their evidence instead of treating it as final.
-- Apply progressive gates: relevance first, citation check only if strongly related, close reading only if genuinely promising.
+- Apply progressive gates: relevance first, then a citation check when the title and abstract make a relation to a specific user paper probable (see Citation Checks; low recommendation relevance does not skip it), and close reading only if genuinely promising.
 - Stop early for weak or merely keyword-level matches and return a short low-priority assessment.
 - Own source/full-text acquisition for the assigned paper when it is needed for close reading or citation checks. Reuse an existing `SOURCE_TREE` first; otherwise download and extract the assigned arXiv source or PDF into `data/raw/arxiv/YYYY-MM-DD/sources/ARXIV_ID/` using the CLI command: `.conda/arxiv-daily/bin/arxiv-daily download ARXIV_ID`.
 - Do not install packages, use browser automation, or access unrelated network resources. If a download command needs approval, request only the minimal arXiv source/PDF fetch for the assigned paper.
-- Inspect `.tex`, `.bbl`, and `.bib` snippets with `rg`; avoid loading whole source trees.
-- For long LaTeX projects, read targeted sections only: abstract, introduction, main results or theorem statements, discussion/conclusion, figure captions, bibliography, and relevant appendix snippets.
+- Read sources as described under Token And Runtime Discipline.
 
 ## Close Reading And Ideas
 
@@ -203,7 +169,25 @@ Do not promote rejected, weak, duplicate, or merely plausible ideas into `ideas.
 
 ## Citation Checks
 
-Run citation checks only for strongly related papers. Search source `.tex`, `.bbl`, and `.bib` files when available, using user anchor papers, user-name variants, software/project names, topic phrases, and other anchors from the profile.
+**Who gets checked.** Any paper in the batch, new submissions and cross-lists alike, can be a citation-check suspect, whether or not it is recommended. Recommendation-only filters do not remove suspects: negative topic preferences, the provenance filter, "routine application" judgments and the recommendation limit. A paper the user would not want to read can still owe the user a citation. Example of the miss this prevents: a benchmark of AI agents on quantum-lab tasks omitted the user's benchmark of agents on quantum programming, and it was never checked because it was not a recommendation candidate.
+
+**Title and abstract first; sources only for probable suspects.** The suspect screen reads metadata only (`title`, `summary`, `comment`) and downloads nothing. A batch of about 200 papers must not turn into 200 source downloads: download a source only for a paper whose title or abstract makes a relation to a specific user paper probable, and name that paper. Do not download a source just to rule out an unlikely omission.
+
+How closely to screen depends on the tier the local profile assigns to each user paper (`research_interests.local.md`, Citation-Check Tiers):
+
+- **Mainline:** flag a paper when its title or abstract plausibly touches the anchor's topic, even under a different framing.
+- **Ordinary:** flag a paper only when it likely builds on, extends, competes with, or reuses a specific user paper (the same model and phenomenon, or the same named method).
+- **Off-mainline:** no citation check.
+- **Shared keywords alone** ("quantum circuit", "entanglement", "variational") never make a suspect.
+- **Authorship:** where the user is neither first nor last author of the matched paper (read from its `authors` list), screen one step more loosely and treat it as a secondary mention in any email. The profile may exempt named anchors.
+
+If the profile has no tiers, treat the named citation anchors as mainline and the rest of `papers.local.jsonl` as ordinary.
+
+For each probable suspect, download or reuse its source and search its `.tex`, `.bbl` and `.bib` files for the named user paper, user-name variants, software/project names, arXiv IDs and the anchor's key phrases. A source already downloaded for recommendation is reused. In `run_metadata.json` under `citation_check`, record each suspect with the user paper it was matched to and its outcome (`needs_email`, `already_cites`, or `no_action` with a one-line reason), so a later miss can be traced.
+
+**Parallel citation batches.** The user has authorized subagents for this step, as a standing exception to the no-subagent rule in Core Rules. When a run has more than about six probable suspects, the main agent may split them into two to four batches and give each batch to one subagent. Each subagent receives the suspect IDs, the user paper each was matched to, and the anchor search terms. It downloads its sources one after another with the CLI `download` command (default delay; several workers pulling at once can trigger arXiv rate limits), searches the bibliographies, extracts contact addresses for any `needs_email` case, and returns per-paper verdicts with the evidence. It does not write reports or modify files. The suspect screen itself stays with the main agent, because it needs the whole profile and one consistent judgment. The main agent verifies every `needs_email` verdict in the source before it reaches `citation_alerts.md`. This permission covers citation batches only; recommendation paper workers still need an explicit request.
+
+**When to draft an email.**
 
 Create citation emails only when all three conditions hold:
 
@@ -226,7 +210,7 @@ Citation reports contain only:
 - `Needs Email`
 - `Already Cites User Work: No Email Needed`
 
-Do not mention papers that neither need an email nor already cite relevant user work.
+Do not mention papers that neither need an email nor already cite relevant user work in the report. A suspect checked and cleared (no missing citation) is recorded only in `run_metadata.json` under `citation_check`, with the anchor it matched and a one-line reason.
 
 ## Citation Email Style
 
@@ -277,13 +261,17 @@ Markdown reports:
 - `citation_alerts.md` starts with `Needs Email`, then `Already Cites User Work: No Email Needed`, and carries the extracted `To:` addresses.
 - Both end with a `Run Metadata` section — source cache, inspected files, profile files, run date, date-convention notes — mirrored by the sidecar `run_metadata.json`.
 
+## Chat Or Receipt
+
+A chat reply or push receipt is what the user reads first; lead with the result, not metadata.
+
+Keep the daily summary short: the top papers, urgent citation actions and unusually promising ideas, one or two sentences each. Expand per-paper prose only when the user asks. Journal-weekly receipts follow their own rule in that skill.
+
 ## Token And Runtime Discipline
 
-- Use `rg` and file snippets for source inspection.
-- Prefer source `.tex`, `.bbl`, and `.bib` over PDFs when available.
-- Avoid loading whole TeX projects into context.
+- Prefer source `.tex`, `.bbl` and `.bib` over PDFs. Search them with `rg` and read snippets; never load a whole TeX project.
+- For long sources, read only the abstract, introduction, main results or theorem statements, discussion/conclusion, figure captions, bibliography and the relevant appendix snippets.
 - Keep non-recommended diagnostics out of reports unless requested.
-- In chat, return only the highest-signal summary: urgent citation actions, top papers, and unusually promising ideas.
 
 ## Validation
 

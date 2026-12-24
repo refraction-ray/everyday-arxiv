@@ -13,7 +13,7 @@ The Python code is responsible for deterministic tasks: fetching arXiv metadata,
 Read `user_profile/` before making recommendations.
 
 - `research_interests.template.md` documents the public profile structure.
-- `research_interests.local.md` stores the user's private current interests, methods, taste, and negative preferences.
+- `research_interests.local.md` stores the user's private current interests, methods, taste, and negative preferences as condensed rules; `research_interests.history.local.md` is its dated archive.
 - `papers.local.jsonl` stores the user's private prior papers, one JSON object per line.
 - `papers.example.jsonl` documents the expected paper-record schema.
 - `ideas.local.jsonl` stores sparse private research ideas when persistent idea tracking is enabled.
@@ -22,7 +22,7 @@ Read `user_profile/` before making recommendations.
 
 Files matching `*.local.*` are private and must not be committed. Public templates should contain structure and generic examples only.
 
-When updating the profile, preserve old information unless the user explicitly supersedes it. Add dated notes rather than silently rewriting the user's research taste.
+The profile has two layers: `research_interests.local.md` holds condensed rules read on every run, and `research_interests.history.local.md` archives every dated observation verbatim. New observations go to the archive and are merged at a weekly review; see the feedback-memory skill. Never silently drop the user's research taste: the archive keeps the original wording.
 
 ## Project Skills
 
@@ -83,9 +83,9 @@ If package metadata is needed for console scripts or imports without `PYTHONPATH
 
 ## Defaults
 
-- Default category `quant-ph`; default date the local current date.
+- Default category `quant-ph`; default date the local current date. Every fetch also re-checks the most recent earlier batch for late additions and backfills them (`reconcile --days N` for older days), because a same-day catch-up page can be only partially generated.
 - Every fetch selects by **announcement date** — the batch arXiv published that day, which is what a reader sees on the listing page. Weekend and moderator-held submissions are announced with the next batch, and the API carries no announcement-date field, so a `submittedDate` slice is only a labelled degraded fallback.
 - The requested date is read from its catch-up page `arxiv.org/catchup/<category>/YYYY-MM-DD` (90-day window). `arxiv.org/list/<category>/new` mirrors only the newest batch and is regenerated later, so it is read only to name the newest batch when the requested date has none, or to serve that batch when the catch-up page is empty. A listing date older than the requested date is not evidence that the date had no announcement.
 - A batch is every paper **first announced** that day: its new submissions plus its cross-lists, tagged `listing_section: "new"` or `"cross"`. Replacements, and cross-lists of papers announced earlier, are excluded; that filter is computed locally from the batch's own IDs, with no extra page read.
 - The whole batch is collected; `--max-results` is an explicit cap and the CLI reports any truncation. Never infer a count from `len(json.load(...))`: the cache is an object wrapping the paper list — read `count` or `len(payload["papers"])`.
-- Operational detail lives in `.agents/skills/arxiv-daily/SKILL.md`: stale CDN copies and same-day page growth, the 90-day and HTTP-400 behaviour, the submittedDate-slice fallback and the disclosure it requires, API enrichment and `--no-api`. Keep it there instead of restating it here.
+- Operational rules live in `.agents/skills/arxiv-daily/SKILL.md` (Fetching And Paths); the background and incidents behind them — stale CDN copies, partially generated pages, the 90-day and HTTP-400 behaviour, the submittedDate-slice fallback, API enrichment — are in `docs/arxiv_fetching.md`. Keep them there instead of restating them here.
