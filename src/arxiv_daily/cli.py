@@ -42,19 +42,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "fetch":
-        return run_fetch(args)
-    if args.command == "download":
-        return run_download(args)
-    if args.command == "profile":
-        return run_profile(args)
-    if args.command == "fetch-journal":
-        return run_fetch_journal(args)
-    if args.command == "library":
-        return run_library(args)
-
-    parser.error("No command provided.")
-    return 2
+    handlers = {
+        "fetch": run_fetch,
+        "reconcile": run_reconcile,
+        "download": run_download,
+        "profile": run_profile,
+        "fetch-journal": run_fetch_journal,
+        "library": run_library,
+    }
+    handler = handlers.get(args.command)
+    if handler is None:
+        parser.error("No command provided.")
+        return 2
+    return handler(args)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -66,9 +66,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--date",
         default=None,
         help=(
-            "Announcement date, YYYY-MM-DD. Defaults to today. That date's batch is read from "
-            "arxiv.org/catchup/<category>/<date> (the past 90 days); arxiv.org/list/<category>/new "
-            "is used only to name the newest batch or to serve it when its catch-up page is empty."
+            "Announcement date, YYYY-MM-DD, or 'latest' (the default). 'latest' reads the date "
+            "printed on arxiv.org/list/<category>/new, i.e. the newest announced batch, and then "
+            "serves that date from its catch-up page. A calendar date is served from "
+            "arxiv.org/catchup/<category>/<date> (the past 90 days) and may still be filling in "
+            "on the day itself; the listing page is otherwise used only to name the newest batch "
+            "or to serve it when its catch-up page is empty."
         ),
     )
     fetch.add_argument(
@@ -99,6 +102,15 @@ def build_parser() -> argparse.ArgumentParser:
             "Never call the arXiv API. Skips the optional enrichment that fills real submission "
             "timestamps (the batch itself always comes from the arxiv.org listing page), and "
             "disables the submittedDate-slice fallback for dates beyond the catch-up window."
+        ),
+    )
+    fetch.add_argument(
+        "--no-reconcile",
+        action="store_true",
+        help=(
+            "Skip the re-check of the most recent earlier batch. By default a fetch for today "
+            "first re-reads the previous batch's page and backfills papers that arXiv added "
+            "after that batch was first cached."
         ),
     )
 
@@ -198,6 +210,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     journal.add_argument("--config", default="config/default.toml", help="Path to TOML config.")
 
+    reconcile = subparsers.add_parser(
+        "reconcile",
+        help="Re-read recently cached dates and fold in papers that arrived after the first read",
+    )
+    reconcile.add_argument(
+        "--days",
+        type=int,
+        default=1,
+        help=(
+            "How many days back to re-check (default 1: yesterday's batch only). "
+            "A fetch for today runs the same check for the most recent earlier batch."
+        ),
+    )
+    reconcile.add_argument(
+        "--category",
+        action="append",
+        default=[],
+        help="Restrict to these categories; defaults to the categories each cache recorded.",
+    )
+    reconcile.add_argument("--config", default="config/default.toml", help="Path to TOML config.")
+    reconcile.add_argument(
+        "--output-dir", default=None, help="Root output directory for raw arXiv caches."
+    )
+    reconcile.add_argument(
+        "--no-api", action="store_true", help="Skip the optional arXiv API enrichment."
+    )
+
     library = subparsers.add_parser(
         "library",
         help="Rebuild the paper library (data/index/papers.jsonl) or show one paper's record",
@@ -213,13 +252,14 @@ def run_fetch(args: argparse.Namespace) -> int:
     arxiv_config: dict[str, Any] = config["arxiv"]
     path_config: dict[str, Any] = config["paths"]
 
-    target_date = _parse_date(args.date) if args.date else date.today()
     categories = args.category or list(arxiv_config["default_categories"])
+    api_url = str(arxiv_config["base_url"])
+    timeout_seconds = int(arxiv_config["request_timeout_seconds"])
+    today = date.today()
+    target_date = _parse_date(args.date) if args.date else today
     max_results = args.max_results
     output_root = Path(args.output_dir or path_config["raw_arxiv_dir"])
     output_path = _output_path(output_root, target_date, categories)
-    api_url = str(arxiv_config["base_url"])
-    timeout_seconds = int(arxiv_config["request_timeout_seconds"])
 
     if args.dry_run:
         preview_url = {
@@ -238,6 +278,17 @@ def run_fetch(args: argparse.Namespace) -> int:
         }
         print(json.dumps(preview_url, indent=2, ensure_ascii=False))
         return 0
+
+    if not args.no_reconcile and target_date >= today:
+        # A batch read on its own day can be a snapshot of a page that is still
+        # being generated; re-check the most recent earlier batch before adding to it.
+        _reconcile_previous_batch(
+            root=output_root,
+            today=today,
+            categories=categories,
+            api_url=None if args.no_api else api_url,
+            timeout_seconds=timeout_seconds,
+        )
 
     try:
         query, papers, source = fetch_papers_from_announcement_batch(
@@ -303,6 +354,166 @@ def run_fetch(args: argparse.Namespace) -> int:
     )
     print(f"Wrote {len(papers)} papers to {output_path}")
     return 0
+
+
+def run_reconcile(args: argparse.Namespace) -> int:
+    """Re-read recently cached dates and fold in papers that arrived after the first read.
+
+    A catch-up page can still be filling when it is first read: on 2026-11-30, 12-01 and
+    12-02 the fetches recorded 8, 29 and 40 papers while the same pages currently serve
+    172, 186 and 127, so a cache is a snapshot, not a verdict on the batch. This pass
+    re-reads the cached dates in the window and rewrites any cache whose page has grown,
+    recording the added IDs in ``late_additions`` so the report can include them.
+    """
+    config = load_config(args.config)
+    arxiv_config: dict[str, Any] = config["arxiv"]
+    path_config: dict[str, Any] = config["paths"]
+    root = Path(args.output_dir or path_config["raw_arxiv_dir"])
+    api_url = str(arxiv_config["base_url"])
+    timeout_seconds = int(arxiv_config["request_timeout_seconds"])
+    today = date.today()
+    requested_categories = set(args.category)
+    changed = 0
+
+    for cache_path in sorted(root.glob("*/*.json")):
+        try:
+            target_date = date.fromisoformat(cache_path.parent.name)
+        except ValueError:
+            continue
+        age = (today - target_date).days
+        if age <= 0 or age > args.days:
+            continue
+        if _reconcile_cache(
+            cache_path,
+            target_date=target_date,
+            api_url=None if args.no_api else api_url,
+            timeout_seconds=timeout_seconds,
+            requested_categories=requested_categories,
+        ):
+            changed += 1
+
+    if not changed:
+        print("No cached batch gained papers in the window.")
+    return 0
+
+
+def _reconcile_previous_batch(
+    *,
+    root: Path,
+    today: date,
+    categories: list[str],
+    api_url: str | None,
+    timeout_seconds: int,
+) -> None:
+    """Re-check the most recent cached batch per category before ``today``."""
+    newest: dict[str, tuple[date, Path]] = {}
+    for cache_path in root.glob("*/*.json"):
+        try:
+            batch_date = date.fromisoformat(cache_path.parent.name)
+        except ValueError:
+            continue
+        if batch_date >= today:
+            continue
+        stem = cache_path.stem
+        if stem not in newest or batch_date > newest[stem][0]:
+            newest[stem] = (batch_date, cache_path)
+    for stem, (batch_date, cache_path) in sorted(newest.items()):
+        if categories and stem not in categories:
+            continue
+        print(f"Checking the {batch_date.isoformat()} {stem} batch for late additions")
+        _reconcile_cache(
+            cache_path,
+            target_date=batch_date,
+            api_url=api_url,
+            timeout_seconds=timeout_seconds,
+            requested_categories=set(categories),
+        )
+
+
+def _reconcile_cache(
+    cache_path: Path,
+    *,
+    target_date: date,
+    api_url: str | None,
+    timeout_seconds: int,
+    requested_categories: set[str],
+) -> bool:
+    """Re-read one cached date; rewrite the cache when the page has grown."""
+    cache: dict[str, Any] = json.loads(cache_path.read_text(encoding="utf-8"))
+    if cache.get("source") != "catchup":
+        return False
+    categories = list(cache.get("categories") or [cache_path.stem])
+    if requested_categories and not requested_categories & set(categories):
+        return False
+    cached = {paper["arxiv_id"]: paper for paper in cache["papers"]}
+    reread = _reread_if_grown(
+        target_date, categories, cached, api_url=api_url, timeout_seconds=timeout_seconds
+    )
+    if reread is None:
+        return False
+    query, fresh, added = reread
+    payload = dict(cache)
+    payload["papers"] = list(fresh.values())
+    payload["count"] = len(fresh)
+    payload["first_fetched_at"] = cache.get("first_fetched_at") or cache.get("fetched_at")
+    payload["reconciled_at"] = datetime.now(timezone.utc).isoformat()
+    payload["late_additions"] = added
+    payload["query"] = (
+        f"{cache.get('query', '')} [reconciled with {query}: +{len(added)} late additions]"
+    )
+    cache_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    print(f"{target_date}: {len(cached)} -> {len(fresh)} (+{len(added)} late additions)")
+    for arxiv_id in added[:10]:
+        print(f"  {arxiv_id} {fresh[arxiv_id]['title']}")
+    if len(added) > 10:
+        print(f"  ... and {len(added) - 10} more")
+    return True
+
+
+def _reread_if_grown(
+    target_date: date,
+    categories: list[str],
+    cached: dict[str, Any],
+    *,
+    api_url: str | None,
+    timeout_seconds: int,
+) -> tuple[str, dict[str, Any], list[str]] | None:
+    """Re-read one date's page; return (query, papers, added IDs) only if it grew."""
+    try:
+        query, papers, source = fetch_papers_from_announcement_batch(
+            base_url=api_url,
+            categories=categories,
+            target_date=target_date,
+            timeout_seconds=timeout_seconds,
+        )
+    except (CatchupOutOfRange, NoAnnouncementBatch) as exc:
+        print(f"{target_date}: skipped ({exc})")
+        return None
+    if source != "catchup":
+        print(f"{target_date}: skipped (the batch would now be served from the listing page)")
+        return None
+    fresh = {paper.arxiv_id: paper.to_dict() for paper in papers}
+    dropped = set(cached) - set(fresh)
+    if dropped:
+        print(
+            f"{target_date}: kept the cache; a re-read no longer carries "
+            f"{len(dropped)} of its papers ({', '.join(sorted(dropped)[:5])}), "
+            "so the exclusion rules changed. Check it by hand."
+        )
+        return None
+    added = [arxiv_id for arxiv_id in fresh if arxiv_id not in cached]
+    if not added:
+        print(f"{target_date}: unchanged ({len(cached)} papers)")
+        return None
+    if len(fresh) < len(cached):
+        print(
+            f"{target_date}: kept the cache ({len(cached)} papers); the page now returns "
+            f"{len(fresh)}, probably a stale copy. Re-run later."
+        )
+        return None
+    return query, fresh, added
 
 
 def run_fetch_journal(args: argparse.Namespace) -> int:

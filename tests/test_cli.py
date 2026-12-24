@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -290,3 +290,125 @@ def test_fetch_paper_date_from_api(monkeypatch):
     assert found_date == date(2026, 5, 14)
     assert captured["base_url"] == "https://example.org/api/query"
     assert captured["ids"] == ["2605.12345v2"]
+
+
+def _write_reconcile_cache(root, batch_date, papers, *, source="catchup"):
+    path = root / batch_date.isoformat() / "quant-ph.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "fetched_at": "2026-11-30T06:00:00+00:00",
+                "date": batch_date.isoformat(),
+                "categories": ["quant-ph"],
+                "source": source,
+                "date_convention": "announcement_batch",
+                "query": "https://arxiv.org/catchup/quant-ph/x?abs=True&page=1",
+                "count": len(papers),
+                "papers": [paper.to_dict() for paper in papers],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_reconcile_folds_in_late_additions(monkeypatch, tmp_path):
+    batch_date = date.today() - timedelta(days=2)
+    _write_reconcile_cache(tmp_path, batch_date, [_paper("2611.00001")])
+    _stub_batch(
+        monkeypatch,
+        [_paper("2611.00001"), _paper("2611.00002"), _paper("2611.00003")],
+    )
+
+    assert main(["reconcile", "--days", "5", "--output-dir", str(tmp_path)]) == 0
+
+    cache = json.loads(
+        (tmp_path / batch_date.isoformat() / "quant-ph.json").read_text(encoding="utf-8")
+    )
+    assert cache["count"] == 3
+    assert cache["late_additions"] == ["2611.00002", "2611.00003"]
+    assert cache["first_fetched_at"] == "2026-11-30T06:00:00+00:00"
+    assert "reconciled_at" in cache
+    assert "+2 late additions" in cache["query"]
+
+
+def test_reconcile_leaves_an_unchanged_cache_alone(monkeypatch, tmp_path, capsys):
+    batch_date = date.today() - timedelta(days=1)
+    _write_reconcile_cache(tmp_path, batch_date, [_paper("2611.00001")])
+    _stub_batch(monkeypatch, [_paper("2611.00001")])
+
+    assert main(["reconcile", "--days", "5", "--output-dir", str(tmp_path)]) == 0
+
+    assert "unchanged (1 papers)" in capsys.readouterr().out
+    cache = json.loads(
+        (tmp_path / batch_date.isoformat() / "quant-ph.json").read_text(encoding="utf-8")
+    )
+    assert "late_additions" not in cache
+
+
+def test_reconcile_keeps_the_cache_when_the_page_shrinks(monkeypatch, tmp_path, capsys):
+    batch_date = date.today() - timedelta(days=1)
+    _write_reconcile_cache(tmp_path, batch_date, [_paper("2611.00001"), _paper("2611.00002")])
+    _stub_batch(monkeypatch, [_paper("2611.00002")])
+
+    assert main(["reconcile", "--days", "5", "--output-dir", str(tmp_path)]) == 0
+
+    assert "kept the cache" in capsys.readouterr().out
+    cache = json.loads(
+        (tmp_path / batch_date.isoformat() / "quant-ph.json").read_text(encoding="utf-8")
+    )
+    assert cache["count"] == 2
+
+
+def test_fetch_reconciles_the_previous_batch_first(monkeypatch, tmp_path, capsys):
+    yesterday = date.today() - timedelta(days=1)
+    _write_reconcile_cache(tmp_path, yesterday, [_paper("2611.00001")])
+
+    def fake_batch(**kwargs):
+        if kwargs["target_date"] == yesterday:
+            return "previous", [_paper("2611.00001"), _paper("2611.00002")], "catchup"
+        return "today", [_paper("2612.00001")], "catchup"
+
+    monkeypatch.setattr("arxiv_daily.cli.fetch_papers_from_announcement_batch", fake_batch)
+
+    assert main(["fetch", "--category", "quant-ph", "--output-dir", str(tmp_path)]) == 0
+
+    previous = json.loads(
+        (tmp_path / yesterday.isoformat() / "quant-ph.json").read_text(encoding="utf-8")
+    )
+    assert previous["count"] == 2
+    assert previous["late_additions"] == ["2611.00002"]
+    assert "late additions" in capsys.readouterr().out
+    assert (tmp_path / date.today().isoformat() / "quant-ph.json").exists()
+
+
+def test_fetch_no_reconcile_leaves_the_previous_cache_alone(monkeypatch, tmp_path):
+    yesterday = date.today() - timedelta(days=1)
+    _write_reconcile_cache(tmp_path, yesterday, [_paper("2611.00001")])
+
+    def fake_batch(**kwargs):
+        if kwargs["target_date"] == yesterday:
+            raise AssertionError("the previous batch must not be re-read")
+        return "today", [_paper("2612.00001")], "catchup"
+
+    monkeypatch.setattr("arxiv_daily.cli.fetch_papers_from_announcement_batch", fake_batch)
+
+    assert (
+        main(
+            [
+                "fetch",
+                "--category",
+                "quant-ph",
+                "--output-dir",
+                str(tmp_path),
+                "--no-reconcile",
+            ]
+        )
+        == 0
+    )
+    previous = json.loads(
+        (tmp_path / yesterday.isoformat() / "quant-ph.json").read_text(encoding="utf-8")
+    )
+    assert previous["count"] == 1
